@@ -38,7 +38,7 @@ partial class VendorReturnAuthorizationPackingDataGrid
         dateRangeApplied = true;
         DateRangeStart = range.Start;
         DateRangeEnd = range.End;
-        await DataGrid.ReloadFirstPageAsync();
+        await Task.WhenAll(DataGrid.ReloadFirstPageAsync(), PrintStatusView.RefreshCountsAsync());
     }
 
     Task OnGridDataLoaded()
@@ -62,6 +62,8 @@ partial class VendorReturnAuthorizationPackingDataGrid
         {
             var intent = new DataGridIntent { Skip = 0, Take = 1 };
             PackingFulfillmentPrintStatusFilter.ApplyToFulfillments(intent, PrintStatus.All, "VRA", CurrentUserService.NsSubsidiaryId);
+            if (dateRangeApplied)
+                PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
             var count = await PackingHandler.GetPackingPrintStatusCounts(intent, ct);
             succeeded = true;
             return count;

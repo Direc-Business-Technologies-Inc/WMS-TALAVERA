@@ -38,7 +38,7 @@ partial class STRPackingDataGrid
         dateRangeApplied = true;
         DateRangeStart = range.Start;
         DateRangeEnd = range.End;
-        await DataGrid.ReloadFirstPageAsync();
+        await Task.WhenAll(DataGrid.ReloadFirstPageAsync(), PrintStatusView.RefreshCountsAsync());
     }
 
     Task OnGridDataLoaded()
@@ -64,6 +64,8 @@ partial class STRPackingDataGrid
         {
             var intent = new DataGridIntent { Skip = 0, Take = 1 };
             PackingFulfillmentPrintStatusFilter.ApplyToFulfillments(intent, PrintStatus.All, "STR", CurrentUserService.NsSubsidiaryId);
+            if (dateRangeApplied)
+                PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
             var count = await PackingHandler.GetPackingPrintStatusCounts(intent, ct);
             succeeded = true;
             return count;

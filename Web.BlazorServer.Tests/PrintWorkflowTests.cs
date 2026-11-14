@@ -294,8 +294,9 @@ public class PrintWorkflowTests : TestContext
         vra.GetVendorReturnAuthorizationsList(Arg.Any<DataGridIntent>(), Arg.Any<int>(), true).Returns(call =>
             Rows(call.Arg<DataGridIntent>(), date => new Web.BlazorServer.ViewModels.Transaction.Packing.VendorReturnAuthorization.VendorReturnAuthorizationPackingDataGridVM { Date = date }));
         var counts = 0;
+        var countIntents = new List<DataGridIntent>();
         returns.GetPackingPrintStatusCounts(Arg.Any<DataGridIntent>(), Arg.Any<CancellationToken>())
-            .Returns(_ => { counts++; return Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 4, Printed = 2 }); });
+            .Returns(call => { counts++; countIntents.Add(call.Arg<DataGridIntent>().Snapshot()); return Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 4, Printed = 2 }); });
         Services.AddSingleton(returns);
         Services.AddSingleton(str);
         Services.AddSingleton(vra);
@@ -391,13 +392,17 @@ public class PrintWorkflowTests : TestContext
         await picker.FindAll("button").Single(button => button.TextContent == "Apply").ClickAsync(new());
         Assert.Equal(beforeApply + 1, intents.Count);
         Assert.Equal(0, Page());
-        Assert.Equal(beforeApplyCounts, counts);
+        cut.WaitForAssertion(() => Assert.Equal(beforeApplyCounts + 1, counts));
         var start = Assert.IsType<DateTime>(Assert.Single(intents.Last().Filters,
             filter => filter.Property == "Date" && filter.ComparisonOperator == ComparisonOperatorEnum.GreaterThanOrEqual).Value);
         var end = Assert.IsType<DateTime>(Assert.Single(intents.Last().Filters,
             filter => filter.Property == "Date" && filter.ComparisonOperator == ComparisonOperatorEnum.LessThan).Value);
         Assert.Equal(selectedStart, start);
         Assert.Equal(selectedEnd.AddDays(1), end);
+        var countDateFilters = Assert.Single(countIntents.Last().Filters, filter => filter.Property == "Date" && filter.ComparisonOperator == ComparisonOperatorEnum.GreaterThanOrEqual);
+        Assert.Equal(selectedStart, countDateFilters.Value);
+        countDateFilters = Assert.Single(countIntents.Last().Filters, filter => filter.Property == "Date" && filter.ComparisonOperator == ComparisonOperatorEnum.LessThan);
+        Assert.Equal(selectedEnd.AddDays(1), countDateFilters.Value);
 
         await cut.Find(".print-status-tab.printed").ClickAsync(new());
         await cut.FindAll("button").Single(button => button.TextContent.Contains("sync")).ClickAsync(new());
