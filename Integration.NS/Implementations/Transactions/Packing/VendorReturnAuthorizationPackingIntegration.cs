@@ -39,6 +39,7 @@ internal class VendorReturnAuthorizationPackingIntegration(
             .Select(
                 ("t.id", nameof(VendorReturnAuthorizationPackingDataGridNSDTO.Id)),
                 ("t.tranid", nameof(VendorReturnAuthorizationPackingDataGridNSDTO.ReferenceNumber)),
+                ("BUILTIN.DF(t.custbody_dbti_purchase_category)", nameof(VendorReturnAuthorizationPackingDataGridNSDTO.PurchaseCategory)),
                 ("TO_CHAR(t.trandate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(VendorReturnAuthorizationPackingDataGridNSDTO.Date)),
                 ("TO_CHAR(t.lastmodifieddate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(VendorReturnAuthorizationPackingDataGridNSDTO.DateLastModified)),
                 ("BUILTIN.DF(t.subsidiary)", nameof(VendorReturnAuthorizationPackingDataGridNSDTO.SourceSubsidiary)),
@@ -203,6 +204,7 @@ internal class VendorReturnAuthorizationPackingIntegration(
             SingleFulfillmentId = nsdto.SingleFulfillmentId,
             PendingPackLinesCount = nsdto.PendingPackLinesCount,
             ReferenceNumber = nsdto.ReferenceNumber,
+            PurchaseCategory = nsdto.PurchaseCategory,
             Date = nsdto.Date,
             SourceSubsidiary = nsdto.SourceSubsidiary,
             DestinationSubsidiary = nsdto.DestinationSubsidiary,

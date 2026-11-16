@@ -39,6 +39,7 @@ internal class ReturnPackingIntegration(
             .Select(
                 ("t.id", nameof(ReturnPackingDataGridNSDTO.Id)),
                 ("t.tranid", nameof(ReturnPackingDataGridNSDTO.ReferenceNumber)),
+                ("BUILTIN.DF(t.custbody_dbti_purchase_category)", nameof(ReturnPackingDataGridNSDTO.PurchaseCategory)),
                 ("TO_CHAR(t.trandate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(ReturnPackingDataGridNSDTO.Date)),
                 ("TO_CHAR(t.lastmodifieddate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(ReturnPackingDataGridNSDTO.DateLastModified)),
                 ("BUILTIN.DF(t.subsidiary)", nameof(ReturnPackingDataGridNSDTO.SourceSubsidiary)),
@@ -203,6 +204,7 @@ internal class ReturnPackingIntegration(
             SingleFulfillmentId = nsdto.SingleFulfillmentId,
             PendingPackLinesCount = nsdto.PendingPackLinesCount,
             ReferenceNumber = nsdto.ReferenceNumber,
+            PurchaseCategory = nsdto.PurchaseCategory,
             Date = nsdto.Date,
             SourceSubsidiary = nsdto.SourceSubsidiary,
             DestinationSubsidiary = nsdto.DestinationSubsidiary,

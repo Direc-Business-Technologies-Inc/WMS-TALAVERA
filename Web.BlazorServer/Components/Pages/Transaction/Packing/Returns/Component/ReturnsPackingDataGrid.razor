@@ -21,6 +21,10 @@
                               Type="@typeof(string)"
                               Title="Reference Number" />
         <RadzenDataGridColumn TItem="ReturnsPackingDataGridVM"
+                              Property="@nameof(ReturnsPackingDataGridVM.PurchaseCategory)"
+                              Type="@typeof(string)"
+                              Title="Purchase Category" />
+        <RadzenDataGridColumn TItem="ReturnsPackingDataGridVM"
                               Property="@nameof(ReturnsPackingDataGridVM.Date)"
                               Type="@typeof(DateTime)"
                               FormatString="{0:yyyy-MM-dd}"

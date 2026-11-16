@@ -8,6 +8,7 @@ public class StockTransferRequestPackingDataGridVM
     public int SingleFulfillmentId { get; set; }
     public int PendingPackLinesCount { get; set; }
     public string ReferenceNumber { get; set; } = string.Empty;
+    public string PurchaseCategory { get; set; } = string.Empty;
     public DateTime? Date { get; set; }
     public string SourceSubsidiary { get; set; } = string.Empty;
     public string DestinationSubsidiary { get; set; } = string.Empty;

@@ -44,6 +44,7 @@ internal class StockTransferRequestPackingIntegration(
             .Select(
                 ("t.id", nameof(StrPackingDataGridNSDTO.Id)),
                 ("t.tranid", nameof(StrPackingDataGridNSDTO.ReferenceNumber)),
+                ("BUILTIN.DF(t.custbody_dbti_purchase_category)", nameof(StrPackingDataGridNSDTO.PurchaseCategory)),
                 ("TO_CHAR(t.trandate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(StrPackingDataGridNSDTO.Date)),
                 ("TO_CHAR(t.lastmodifieddate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(StrPackingDataGridNSDTO.DateLastModified)),
                 ("BUILTIN.DF(t.subsidiary)", nameof(StrPackingDataGridNSDTO.SourceSubsidiary)),
@@ -287,6 +288,7 @@ internal class StockTransferRequestPackingIntegration(
             SingleFulfillmentId = nsdto.SingleFulfillmentId,
             PendingPackLinesCount = nsdto.PendingPackLinesCount,
             ReferenceNumber = nsdto.ReferenceNumber,
+            PurchaseCategory = nsdto.PurchaseCategory,
             Date = nsdto.Date,
             SourceSubsidiary = nsdto.SourceSubsidiary,
             DestinationSubsidiary = nsdto.DestinationSubsidiary,
