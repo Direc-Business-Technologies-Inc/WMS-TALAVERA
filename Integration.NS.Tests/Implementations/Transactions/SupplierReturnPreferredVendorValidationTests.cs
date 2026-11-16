@@ -27,6 +27,11 @@ public class SupplierReturnPreferredVendorValidationTests
         {
             OnQuery = (query, type) =>
             {
+                if (type == typeof(SupplierReturnIntegration.ApprovalEligibility))
+                    return new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
+                    {
+                        items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Good Order", NativeStatus = "A" }]
+                    };
                 if (type == typeof(SupplierReturnPreferredVendorLineNSDTO))
                 {
                     return new NetSuiteResponse<SupplierReturnPreferredVendorLineNSDTO>
@@ -238,7 +243,9 @@ public class SupplierReturnPreferredVendorValidationTests
     {
         var (sut, client) = Create();
 
-        await sut.SubmitSupplierReturnForApproval(SampleReturn(lineVendorId: null));
+        var data = SampleReturn(lineVendorId: null);
+        data.Id = 123;
+        await sut.SubmitSupplierReturnForApproval(data);
 
         Assert.Single(client.Writes);
         Assert.Contains("custbody_dbti_submitted_for_approval", client.LastBody);
@@ -247,7 +254,14 @@ public class SupplierReturnPreferredVendorValidationTests
     [Fact]
     public async Task Approve_sets_the_custom_approval_list_value_for_submitted_accessible_RTS()
     {
-        var client = new RestCapturingNetSuiteClient();
+        var client = new RestCapturingNetSuiteClient
+        {
+            WriteResponse = System.Text.Json.JsonSerializer.SerializeToElement(new { success = true, id = 123 })
+        };
+        client.QueryItems.Add(new SupplierReturnIntegration.ApprovalEligibility
+        {
+            Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Bad Order", NativeStatus = "B"
+        });
         client.QueryItems.Add(new SupplierReturnApprovalStateNSDTO
         {
             Id = 123,
@@ -260,12 +274,88 @@ public class SupplierReturnPreferredVendorValidationTests
         await sut.ApproveSupplierReturnAsync(123, [7]);
 
         Assert.Single(client.Writes);
-        Assert.Equal(HttpMethod.Patch, client.LastMethod);
-        Assert.Contains("vendorReturnAuthorization/123", client.LastUrl);
+        using var nativePayload = System.Text.Json.JsonDocument.Parse(client.Writes[0].Body!);
+        Assert.Equal("B", nativePayload.RootElement.GetProperty("values").GetProperty("orderstatus").GetString());
+        Assert.Equal("vendorreturnauthorization", nativePayload.RootElement.GetProperty("type").GetString());
+        Assert.Equal("123", nativePayload.RootElement.GetProperty("id").GetString());
+        Assert.Equal(HttpMethod.Put, client.LastMethod);
+        Assert.Contains("?script=1848&deploy=1", client.LastUrl);
         Assert.Contains("custbody_dbti_custom_approval_status", client.LastBody);
         Assert.Contains("4", client.LastBody);
         Assert.Contains(client.Queries, query => query.Contains("custbody_dbti_submitted_for_approval")
             && query.Contains("t.subsidiary IN (7)"));
+    }
+
+    [Theory]
+    [InlineData("Trade", "Bad Order", true)]
+    [InlineData("Trade", "Good Order", false)]
+    [InlineData("Non-trade", "Bad Order", true)]
+    [InlineData("Non-trade", "Good Order", true)]
+    [InlineData("Non-trade", null, true)]
+    [InlineData(null, "Bad Order", false)]
+    [InlineData("Trade", null, false)]
+    public async Task Submit_uses_restlet_only_for_eligible_categories(string? purchase, string? returns, bool eligible)
+    {
+        var (sut, client) = Create();
+        var queryFixture = client.OnQuery;
+        client.OnQuery = (query, type) => type == typeof(SupplierReturnIntegration.ApprovalEligibility)
+            ? new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
+            {
+                items = [new() { Id = 123, PurchaseCategory = purchase, ReturnCategory = returns,
+                    NativeStatus = client.Writes.Count > 0 ? "B" : "A" }]
+            } : queryFixture!(query, type);
+        client.WriteResponse = System.Text.Json.JsonSerializer.SerializeToElement(new { success = true, id = 123 });
+        var data = SampleReturn();
+        data.Id = 123;
+
+        await sut.SubmitSupplierReturnForApproval(data);
+
+        Assert.Single(client.Writes);
+        Assert.Equal(eligible ? HttpMethod.Put : HttpMethod.Patch, client.LastMethod);
+        if (!eligible) Assert.DoesNotContain("orderstatus", client.LastBody);
+    }
+
+    [Theory]
+    [InlineData(false, 123)]
+    [InlineData(true, 999)]
+    public async Task Submit_rejects_unsuccessful_or_wrong_record_restlet_response(bool success, int id)
+    {
+        var (sut, client) = Create();
+        var queryFixture = client.OnQuery;
+        client.OnQuery = (query, type) => type == typeof(SupplierReturnIntegration.ApprovalEligibility)
+            ? new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
+            {
+                items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Bad Order", NativeStatus = "A" }]
+            } : queryFixture!(query, type);
+        client.WriteResponse = System.Text.Json.JsonSerializer.SerializeToElement(new { success, id });
+        var data = SampleReturn();
+        data.Id = 123;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SubmitSupplierReturnForApproval(data));
+
+        Assert.Contains("did not confirm", error.Message);
+        Assert.Single(client.Writes);
+    }
+
+    [Fact]
+    public async Task Restlet_success_does_not_count_as_native_approval_when_status_stays_pending()
+    {
+        var (sut, client) = Create();
+        var queryFixture = client.OnQuery;
+        client.OnQuery = (query, type) => type == typeof(SupplierReturnIntegration.ApprovalEligibility)
+            ? new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
+            {
+                items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Bad Order", NativeStatus = "A" }]
+            } : queryFixture!(query, type);
+        client.WriteResponse = System.Text.Json.JsonSerializer.SerializeToElement(new { success = true, id = 123 });
+        var data = SampleReturn();
+        data.Id = 123;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SubmitSupplierReturnForApproval(data));
+
+        Assert.Contains("native status is A", error.Message);
+        Assert.Contains("submitFields", error.Message);
+        Assert.Single(client.Writes); // Read-back retries never repeat the PUT.
     }
 
     [Fact]

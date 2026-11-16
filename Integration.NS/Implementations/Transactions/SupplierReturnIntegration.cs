@@ -226,6 +226,12 @@ public partial class SupplierReturnIntegration(
     {
         await ValidatePreferredVendorAsync(dto, validateTransactionLineVendor: false);
         await ValidateOnHandQuantitiesAsync(dto);
+        var state = await ReadApprovalEligibilityAsync(dto.Id);
+        if (IsAutoApprovalEligible(state))
+        {
+            await SetNativeAndCustomApprovalAsync(dto.Id);
+            return true;
+        }
         string payloadString = "{\"custbody_dbti_submitted_for_approval\":true}";
         var url = $"{netsuiteService.GetRestAPIURI}/record/v1/vendorReturnAuthorization/{dto.Id}";
 
@@ -238,6 +244,71 @@ public partial class SupplierReturnIntegration(
             // Empty response is but http response is a success status code
         }
         return true;
+    }
+
+    public sealed class ApprovalEligibility
+    {
+        public int Id { get; set; }
+        public string? PurchaseCategory { get; set; }
+        public string? ReturnCategory { get; set; }
+        public string? NativeStatus { get; set; }
+    }
+
+    private async Task<ApprovalEligibility> ReadApprovalEligibilityAsync(int recordId, CancellationToken ct = default)
+    {
+        if (recordId <= 0) throw new ArgumentOutOfRangeException(nameof(recordId));
+        var query = builderFactory.Create()
+            .Select(("t.id", nameof(ApprovalEligibility.Id)),
+                ("BUILTIN.DF(t.custbody_dbti_purchase_category)", nameof(ApprovalEligibility.PurchaseCategory)),
+                ("BUILTIN.DF(t.custbody_dbti_return_category)", nameof(ApprovalEligibility.ReturnCategory)),
+                ("t.status", nameof(ApprovalEligibility.NativeStatus)))
+            .From("transaction t")
+            .WithSubsidiaries(httpContextAccessor, "t")
+            .WithFilters(DataGridFilterUtilities.Equal("t.id", recordId),
+                DataGridFilterUtilities.Equal("t.recordtype", "vendorreturnauthorization"))
+            .Build();
+        var response = await netsuiteService.ExecuteSuiteQLQuery<ApprovalEligibility>(query.Query, ct: ct);
+        return response.items.SingleOrDefault()
+            ?? throw new InvalidOperationException("The RTS could not be accessed to verify its current approval eligibility. Refresh the record before retrying.");
+    }
+
+    private static bool IsAutoApprovalEligible(ApprovalEligibility state) =>
+        string.Equals(state.PurchaseCategory?.Trim(), "Non-trade", StringComparison.OrdinalIgnoreCase)
+        || (string.Equals(state.PurchaseCategory?.Trim(), "Trade", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(state.ReturnCategory?.Trim(), "Bad Order", StringComparison.OrdinalIgnoreCase));
+
+    private async Task SetNativeAndCustomApprovalAsync(int recordId, CancellationToken ct = default)
+    {
+        var uri = $"{netsuiteService.GetRestletURI}?script=1848&deploy=1";
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "vendorreturnauthorization",
+            id = recordId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            values = new
+            {
+                orderstatus = "B",
+                custbody_dbti_custom_approval_status = NetSuiteApprovalStatus.Approved.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                custbody_dbti_submitted_for_approval = true
+            },
+            options = new { enableSourcing = false, ignoreMandatoryFields = true }
+        });
+        var result = await netsuiteService.MakeRequest<JsonElement>(uri, payload, HttpMethod.Put,
+            kind: NetSuiteRequestKind.Write, ct: ct);
+        if (result.ValueKind != JsonValueKind.Object
+            || !result.TryGetProperty("success", out var success) || success.ValueKind != JsonValueKind.True
+            || !result.TryGetProperty("id", out var returnedId)
+            || !int.TryParse(returnedId.ToString(), out var confirmedId) || confirmedId != recordId)
+            throw new InvalidOperationException($"NetSuite did not confirm the approval RESTlet result for RTS {recordId}. The request may have changed the record; refresh and check NetSuite before retrying.");
+        var confirmed = await ReadApprovalEligibilityAsync(recordId, ct);
+        // SuiteQL may lag a successful record write. Retry reads only, never the
+        // approval write, so workflow actions are not executed repeatedly.
+        for (var attempt = 0; confirmed.NativeStatus == "A" && attempt < 3; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+            confirmed = await ReadApprovalEligibilityAsync(recordId, ct);
+        }
+        if (confirmed.NativeStatus != "B")
+            throw new InvalidOperationException($"The approval RESTlet reported success for RTS {recordId}, but native status is {confirmed.NativeStatus ?? "missing"} (expected Pending Return/B). Custom fields may already have changed. Ask the NetSuite administrator to check whether the RESTlet needs to load and save the record instead of submitFields. Refresh and check NetSuite before retrying.");
     }
 
     public async Task<bool> ApproveSupplierReturnAsync(
@@ -267,22 +338,10 @@ public partial class SupplierReturnIntegration(
 
         if (!current.SubmittedForApprovals.Equals("T", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Submit this RTS for approval before approving it.");
-        if (current.ApprovalStatusId == NetSuiteApprovalStatus.Approved)
-            throw new InvalidOperationException("This RTS is already approved.");
-
-        var uri = $"{netsuiteService.GetRestAPIURI}/record/v1/vendorReturnAuthorization/{recordId}";
-        var payload = JsonSerializer.Serialize(new
-        {
-            custbody_dbti_custom_approval_status = NetSuiteApprovalStatus.Approved
-        });
-        try
-        {
-            _ = await netsuiteService.MakeRequest<object>(uri, payload, HttpMethod.Patch, ct: ct);
-        }
-        catch (Exception ex) when (ex.Message.Equals("Empty response from NetSuite API", StringComparison.OrdinalIgnoreCase))
-        {
-            // A 204 PATCH is successful even when NetSuite returns no body.
-        }
+        var eligibility = await ReadApprovalEligibilityAsync(recordId, ct);
+        if (!IsAutoApprovalEligible(eligibility))
+            throw new InvalidOperationException("WMS can approve only Trade / Bad Order RTS records or Non-trade RTS records.");
+        await SetNativeAndCustomApprovalAsync(recordId, ct);
         return true;
     }
 
