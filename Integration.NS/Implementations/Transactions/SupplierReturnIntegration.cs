@@ -190,7 +190,9 @@ public partial class SupplierReturnIntegration(
                 .WithSubsidiaries(httpContextAccessor, "t")
                 .WithFilters(
                     DataGridFilterUtilities.Equal("t.recordtype", "vendorreturnauthorization"),
-                    DataGridFilterUtilities.In("t.custbody_dbti_purchase_subcategory", new string[] { "1", "2", "5" })
+                    DataGridFilterUtilities.Any(
+                        DataGridFilterUtilities.Equal("t.custbody_dbti_purchase_category", PurchaseCategoryRules.NonTradeCategoryId),
+                        DataGridFilterUtilities.In("t.custbody_dbti_purchase_subcategory", new string[] { "1", "2", "5" }))
                 )
                 .WithPropertyMap(nameof(SupplierReturnDataGridDTO.Date), "t.trandate")
                 .WithDatagridIntent(intent)
@@ -232,7 +234,14 @@ public partial class SupplierReturnIntegration(
             await SetNativeAndCustomApprovalAsync(dto.Id);
             return true;
         }
-        string payloadString = "{\"custbody_dbti_submitted_for_approval\":true}";
+        if (state.NativeStatus != "A")
+            throw new InvalidOperationException("Only an RTS pending native approval can be submitted as Pending Approval. Refresh the record.");
+        var pendingStatusId = ResolvePendingApprovalStatus(state.NextApproverRole);
+        string payloadString = JsonSerializer.Serialize(new
+        {
+            custbody_dbti_submitted_for_approval = true,
+            custbody_dbti_custom_approval_status = pendingStatusId
+        });
         var url = $"{netsuiteService.GetRestAPIURI}/record/v1/vendorReturnAuthorization/{dto.Id}";
 
         try
@@ -243,8 +252,19 @@ public partial class SupplierReturnIntegration(
         {
             // Empty response is but http response is a success status code
         }
+        var submitted = await ReadApprovalEligibilityAsync(dto.Id);
+        if (submitted.NativeStatus != "A" || submitted.CustomApprovalStatusId != pendingStatusId)
+            throw new InvalidOperationException("RTS was submitted, but Pending Approval was not preserved. A NetSuite workflow may have overwritten the status; check the record before retrying.");
         return true;
     }
+
+    private static int ResolvePendingApprovalStatus(string? role) => role?.Trim().ToUpperInvariant() switch
+    {
+        // IDs confirmed against CUSTOMLIST_DBTI_CR_APPROVAL_STATUSES.
+        "WAREHOUSE MANAGER" => 19,
+        "AREA MANAGER" => 25,
+        _ => throw new InvalidOperationException("The RTS Next Approver Role must be Warehouse Manager or Area Manager before submission. Ask the NetSuite administrator to verify the location routing. No submission was sent.")
+    };
 
     public sealed class ApprovalEligibility
     {
@@ -252,6 +272,8 @@ public partial class SupplierReturnIntegration(
         public string? PurchaseCategory { get; set; }
         public string? ReturnCategory { get; set; }
         public string? NativeStatus { get; set; }
+        public int? CustomApprovalStatusId { get; set; }
+        public string? NextApproverRole { get; set; }
     }
 
     private async Task<ApprovalEligibility> ReadApprovalEligibilityAsync(int recordId, CancellationToken ct = default)
@@ -261,7 +283,9 @@ public partial class SupplierReturnIntegration(
             .Select(("t.id", nameof(ApprovalEligibility.Id)),
                 ("BUILTIN.DF(t.custbody_dbti_purchase_category)", nameof(ApprovalEligibility.PurchaseCategory)),
                 ("BUILTIN.DF(t.custbody_dbti_return_category)", nameof(ApprovalEligibility.ReturnCategory)),
-                ("t.status", nameof(ApprovalEligibility.NativeStatus)))
+                ("t.status", nameof(ApprovalEligibility.NativeStatus)),
+                ("t.custbody_dbti_custom_approval_status", nameof(ApprovalEligibility.CustomApprovalStatusId)),
+                ("t.custbody_dbti_next_approver_role", nameof(ApprovalEligibility.NextApproverRole)))
             .From("transaction t")
             .WithSubsidiaries(httpContextAccessor, "t")
             .WithFilters(DataGridFilterUtilities.Equal("t.id", recordId),

@@ -22,12 +22,30 @@ Non-trade RTS records are eligible regardless of return category. Missing or
 unrecognized category names do not satisfy the rule. Eligibility is evaluated
 from a fresh NetSuite read, not from category values supplied by the browser.
 
-For an ineligible RTS, WMS sets `custbody_dbti_submitted_for_approval` to true
-using the record REST API and does not call the approval RESTlet. NetSuite
-workflows still run in response to that update and may change status fields.
-The NetSuite workflow must enforce the same eligibility rule if ineligible RTS
-records are required to remain pending; the WMS branch alone cannot guarantee
-that outcome.
+For an ineligible RTS whose native status is Pending Approval (`A`), WMS sets
+`custbody_dbti_submitted_for_approval` to true and the custom approval field to
+the pending status for the saved RTS's `custbody_dbti_next_approver_role` in the
+same record REST PATCH:
+
+- **Warehouse Manager**: custom **Pending Warehouse Manager Approval (`19`)**.
+- **Area Manager**: custom **Pending Area Manager Approval (`25`)**.
+
+These IDs were confirmed against the account's custom approval list. The
+NetSuite location-routing workflow supplies the next approver role; WMS does
+not infer it from the location name. Missing or unsupported roles block the
+write with a location-routing error instead of assigning the wrong approver.
+The approval RESTlet is not called. WMS reads both statuses back and reports an
+error if native `A` or custom Pending Approval was not preserved. NetSuite
+workflows must respect the rule too; WMS does not repeatedly reset a status
+overwritten by a workflow.
+
+## RTS grid visibility
+
+The grid includes all Non-trade purchase-category (`3`) RTS records regardless
+of purchase subcategory, including an empty subcategory. Other records retain
+the existing subcategory whitelist (`1`, `2`, `5`). Subsidiary, date, search,
+and print-status filters still apply. Use **All** to view drafts and records
+pending approval; **For Printing** continues to require custom Approved.
 
 ## Eligible RTS flow
 

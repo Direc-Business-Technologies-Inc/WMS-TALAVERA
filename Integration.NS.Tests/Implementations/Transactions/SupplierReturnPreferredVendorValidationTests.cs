@@ -30,7 +30,7 @@ public class SupplierReturnPreferredVendorValidationTests
                 if (type == typeof(SupplierReturnIntegration.ApprovalEligibility))
                     return new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
                     {
-                        items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Good Order", NativeStatus = "A" }]
+                        items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Good Order", NativeStatus = "A", CustomApprovalStatusId = 25, NextApproverRole = "Area Manager" }]
                     };
                 if (type == typeof(SupplierReturnPreferredVendorLineNSDTO))
                 {
@@ -302,7 +302,7 @@ public class SupplierReturnPreferredVendorValidationTests
             ? new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
             {
                 items = [new() { Id = 123, PurchaseCategory = purchase, ReturnCategory = returns,
-                    NativeStatus = client.Writes.Count > 0 ? "B" : "A" }]
+                    NativeStatus = eligible && client.Writes.Count > 0 ? "B" : "A", CustomApprovalStatusId = 25, NextApproverRole = "Area Manager" }]
             } : queryFixture!(query, type);
         client.WriteResponse = System.Text.Json.JsonSerializer.SerializeToElement(new { success = true, id = 123 });
         var data = SampleReturn();
@@ -312,7 +312,12 @@ public class SupplierReturnPreferredVendorValidationTests
 
         Assert.Single(client.Writes);
         Assert.Equal(eligible ? HttpMethod.Put : HttpMethod.Patch, client.LastMethod);
-        if (!eligible) Assert.DoesNotContain("orderstatus", client.LastBody);
+        if (!eligible)
+        {
+            Assert.DoesNotContain("orderstatus", client.LastBody);
+            using var pendingPayload = System.Text.Json.JsonDocument.Parse(client.LastBody!);
+            Assert.Equal(25, pendingPayload.RootElement.GetProperty("custbody_dbti_custom_approval_status").GetInt32());
+        }
     }
 
     [Theory]
@@ -334,6 +339,73 @@ public class SupplierReturnPreferredVendorValidationTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SubmitSupplierReturnForApproval(data));
 
         Assert.Contains("did not confirm", error.Message);
+        Assert.Single(client.Writes);
+    }
+
+    [Theory]
+    [InlineData("Warehouse Manager", 19)]
+    [InlineData("Area Manager", 25)]
+    [InlineData(" area manager ", 25)]
+    [InlineData(null, 0)]
+    [InlineData("Category Manager", 0)]
+    public async Task Ineligible_submission_routes_using_saved_next_approver_role(string? role, int statusId)
+    {
+        var (sut, client) = Create();
+        var original = client.OnQuery;
+        client.OnQuery = (query, type) => type == typeof(SupplierReturnIntegration.ApprovalEligibility)
+            ? new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
+            {
+                items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Pull-out Items",
+                    NativeStatus = "A", CustomApprovalStatusId = statusId, NextApproverRole = role }]
+            } : original!(query, type);
+        var data = SampleReturn();
+        data.Id = 123;
+        if (statusId == 0)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SubmitSupplierReturnForApproval(data));
+            Assert.Contains("Next Approver Role", error.Message);
+            Assert.Empty(client.Writes);
+            return;
+        }
+
+        await sut.SubmitSupplierReturnForApproval(data);
+
+        Assert.Single(client.Writes);
+        Assert.Equal(HttpMethod.Patch, client.LastMethod);
+        using var body = System.Text.Json.JsonDocument.Parse(client.LastBody!);
+        Assert.Equal(statusId, body.RootElement.GetProperty("custbody_dbti_custom_approval_status").GetInt32());
+        Assert.True(body.RootElement.GetProperty("custbody_dbti_submitted_for_approval").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Grid_includes_nontrade_independently_of_the_existing_subcategory_whitelist()
+    {
+        var client = new RestCapturingNetSuiteClient();
+        var sut = new SupplierReturnIntegration(client, new HttpContextAccessor(), new SuiteQLQueryBuilderFactoryService());
+
+        await sut.GetReturnsDataGridAsync(new DataGridIntent());
+
+        var query = Assert.Single(client.Queries);
+        Assert.Matches(@"(?s)\(.*custbody_dbti_purchase_category = 3.* OR .*custbody_dbti_purchase_subcategory IN.*\)", query);
+    }
+
+    [Fact]
+    public async Task Ineligible_submission_reports_a_workflow_overwriting_custom_pending_status()
+    {
+        var (sut, client) = Create();
+        var queryFixture = client.OnQuery;
+        client.OnQuery = (query, type) => type == typeof(SupplierReturnIntegration.ApprovalEligibility)
+            ? new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
+            {
+                items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Good Order",
+                    NativeStatus = "A", CustomApprovalStatusId = client.Writes.Count > 0 ? 4 : 25, NextApproverRole = "Area Manager" }]
+            } : queryFixture!(query, type);
+        var data = SampleReturn();
+        data.Id = 123;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SubmitSupplierReturnForApproval(data));
+
+        Assert.Contains("workflow", error.Message);
         Assert.Single(client.Writes);
     }
 
