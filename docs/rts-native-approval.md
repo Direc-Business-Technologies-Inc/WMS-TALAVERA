@@ -25,7 +25,7 @@ from a fresh NetSuite read, not from category values supplied by the browser.
 For an ineligible RTS whose native status is Pending Approval (`A`), WMS sets
 `custbody_dbti_submitted_for_approval` to true and the custom approval field to
 the pending status for the saved RTS's `custbody_dbti_next_approver_role` in the
-same record REST PATCH:
+same PUT to RESTlet 1848 (with native `orderstatus = "A"`):
 
 - **Warehouse Manager**: custom **Pending Warehouse Manager Approval (`19`)**.
 - **Area Manager**: custom **Pending Area Manager Approval (`25`)**.
@@ -34,7 +34,8 @@ These IDs were confirmed against the account's custom approval list. The
 NetSuite location-routing workflow supplies the next approver role; WMS does
 not infer it from the location name. Missing or unsupported roles block the
 write with a location-routing error instead of assigning the wrong approver.
-The approval RESTlet is not called. WMS reads both statuses back and reports an
+The RESTlet receives pending values, not the auto-approval values. WMS retries
+status reads briefly without repeating the write, then reports an
 error if native `A` or custom Pending Approval was not preserved. NetSuite
 workflows must respect the rule too; WMS does not repeatedly reset a status
 overwritten by a workflow.

@@ -25,6 +25,7 @@ public class SupplierReturnPreferredVendorValidationTests
     {
         var client = new RestCapturingNetSuiteClient
         {
+            WriteResponse = System.Text.Json.JsonSerializer.SerializeToElement(new { success = true, id = 123 }),
             OnQuery = (query, type) =>
             {
                 if (type == typeof(SupplierReturnIntegration.ApprovalEligibility))
@@ -311,12 +312,12 @@ public class SupplierReturnPreferredVendorValidationTests
         await sut.SubmitSupplierReturnForApproval(data);
 
         Assert.Single(client.Writes);
-        Assert.Equal(eligible ? HttpMethod.Put : HttpMethod.Patch, client.LastMethod);
+        Assert.Equal(HttpMethod.Put, client.LastMethod);
         if (!eligible)
         {
-            Assert.DoesNotContain("orderstatus", client.LastBody);
             using var pendingPayload = System.Text.Json.JsonDocument.Parse(client.LastBody!);
-            Assert.Equal(25, pendingPayload.RootElement.GetProperty("custbody_dbti_custom_approval_status").GetInt32());
+            Assert.Equal("A", pendingPayload.RootElement.GetProperty("values").GetProperty("orderstatus").GetString());
+            Assert.Equal("25", pendingPayload.RootElement.GetProperty("values").GetProperty("custbody_dbti_custom_approval_status").GetString());
         }
     }
 
@@ -371,10 +372,10 @@ public class SupplierReturnPreferredVendorValidationTests
         await sut.SubmitSupplierReturnForApproval(data);
 
         Assert.Single(client.Writes);
-        Assert.Equal(HttpMethod.Patch, client.LastMethod);
+        Assert.Equal(HttpMethod.Put, client.LastMethod);
         using var body = System.Text.Json.JsonDocument.Parse(client.LastBody!);
-        Assert.Equal(statusId, body.RootElement.GetProperty("custbody_dbti_custom_approval_status").GetInt32());
-        Assert.True(body.RootElement.GetProperty("custbody_dbti_submitted_for_approval").GetBoolean());
+        Assert.Equal(statusId.ToString(), body.RootElement.GetProperty("values").GetProperty("custbody_dbti_custom_approval_status").GetString());
+        Assert.True(body.RootElement.GetProperty("values").GetProperty("custbody_dbti_submitted_for_approval").GetBoolean());
     }
 
     [Fact]

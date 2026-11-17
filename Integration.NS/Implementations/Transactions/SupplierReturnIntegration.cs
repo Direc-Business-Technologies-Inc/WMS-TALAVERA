@@ -237,24 +237,34 @@ public partial class SupplierReturnIntegration(
         if (state.NativeStatus != "A")
             throw new InvalidOperationException("Only an RTS pending native approval can be submitted as Pending Approval. Refresh the record.");
         var pendingStatusId = ResolvePendingApprovalStatus(state.NextApproverRole);
-        string payloadString = JsonSerializer.Serialize(new
+        var payloadString = JsonSerializer.Serialize(new
         {
-            custbody_dbti_submitted_for_approval = true,
-            custbody_dbti_custom_approval_status = pendingStatusId
+            type = "vendorreturnauthorization",
+            id = dto.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            values = new
+            {
+                orderstatus = "A",
+                custbody_dbti_submitted_for_approval = true,
+                custbody_dbti_custom_approval_status = pendingStatusId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            },
+            options = new { enableSourcing = false, ignoreMandatoryFields = true }
         });
-        var url = $"{netsuiteService.GetRestAPIURI}/record/v1/vendorReturnAuthorization/{dto.Id}";
-
-        try
-        {
-            _ = await netsuiteService.MakeRequest<object>(url, payloadString, HttpMethod.Patch);
-        }
-        catch (Exception ex) when (ex.Message.Equals("Empty response from NetSuite API", StringComparison.OrdinalIgnoreCase))
-        {
-            // Empty response is but http response is a success status code
-        }
+        var result = await netsuiteService.MakeRequest<JsonElement>(
+            $"{netsuiteService.GetRestletURI}?script=1848&deploy=1", payloadString, HttpMethod.Put,
+            kind: NetSuiteRequestKind.Write);
+        if (result.ValueKind != JsonValueKind.Object
+            || !result.TryGetProperty("success", out var success) || success.ValueKind != JsonValueKind.True
+            || !result.TryGetProperty("id", out var returnedId)
+            || !int.TryParse(returnedId.ToString(), out var confirmedId) || confirmedId != dto.Id)
+            throw new InvalidOperationException($"NetSuite did not confirm pending submission for RTS {dto.Id}. Check the record before retrying.");
         var submitted = await ReadApprovalEligibilityAsync(dto.Id);
+        for (var attempt = 0; (submitted.NativeStatus != "A" || submitted.CustomApprovalStatusId != pendingStatusId) && attempt < 3; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            submitted = await ReadApprovalEligibilityAsync(dto.Id);
+        }
         if (submitted.NativeStatus != "A" || submitted.CustomApprovalStatusId != pendingStatusId)
-            throw new InvalidOperationException("RTS was submitted, but Pending Approval was not preserved. A NetSuite workflow may have overwritten the status; check the record before retrying.");
+            throw new InvalidOperationException($"RTS {dto.Id} submission was accepted, but Pending Approval was not preserved: expected native A/custom {pendingStatusId}; actual native {submitted.NativeStatus ?? "missing"}/custom {submitted.CustomApprovalStatusId?.ToString() ?? "missing"}. Next approver: {submitted.NextApproverRole ?? "missing"}. Ask the NetSuite administrator to inspect RESTlet 1848 and workflow status updates; check the record before retrying.");
         return true;
     }
 
