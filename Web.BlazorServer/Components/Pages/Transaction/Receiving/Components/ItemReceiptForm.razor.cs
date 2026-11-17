@@ -46,10 +46,10 @@ partial class ItemReceiptForm
         new() {Name = "Confiscated", Value = true},
     };
 
-    readonly List<AppFilterDescriptor> StatusFilters = [
+    List<AppFilterDescriptor> StatusFilters => [
         DataGridFilterUtilities.In(
             nameof(InventoryStatusVM.Id),
-            new List<int> { 1, 3, 6 })
+            Doc == "PO" ? new List<int> { 1, 3 } : new List<int> { 1, 3, 6 })
     ];
 
     BarcodeStore BarcodeStore = new();
