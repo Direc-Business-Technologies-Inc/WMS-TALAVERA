@@ -8,13 +8,53 @@
 <PrintStatusView @ref="PrintStatusView" Value="@SelectedPrintStatus" ValueChanged="@PrintStatusChanged" CountsGetter="@PrintCountsAsync" LoadCountsOnInitialize="false" />
 <AppDataGrid DeferInitialLoad="true" PrepareIntent="@PrepareIntent" @ref="@DataGrid" Id="receiving_returns_order_grid" TItem="ReturnsDataGridVM" DataGetter="@LoadDataAsync" OnDataLoaded="@OnGridDataLoaded" @bind-GridSettings="@DataGridSettings" @bind-GridSettingsLoaded="@GridSettingsLoaded" AutoLoadGridSettings="false" ActionName="@ActionGetPurchaseOrders">
     <HeaderTemplate>
-        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Gap="8px">
-            <GridDateRange StartDate="@DateRangeStart" EndDate="@DateRangeEnd" OnApply="@DateRangeChanged" />
+        <div class="returns-date-toolbar">
+            <div class="returns-date-summary">
+                <button type="button" class="returns-date-toggle" aria-expanded="@DateFiltersExpanded.ToString().ToLowerInvariant()" aria-controls="returns-date-panel" @onclick="ToggleDateFilters">
+                    <RadzenIcon Icon="date_range" aria-hidden="true" />
+                    Date filters
+                    @if (ActiveDateFilterCount > 0) { <span class="returns-date-count">@ActiveDateFilterCount</span> }
+                    <RadzenIcon Icon="@(DateFiltersExpanded ? "expand_less" : "expand_more")" aria-hidden="true" />
+                </button>
+                @if (dateRangeApplied) { <span class="returns-date-chip">Order: @FormatRange(DateRangeStart, DateRangeEnd)</span> }
+                @if (ReceivedDateStart.HasValue) { <span class="returns-date-chip">Received: @FormatRange(ReceivedDateStart, ReceivedDateEnd)</span> }
+                @if (ActiveDateFilterCount == 0) { <span class="returns-date-hint">All dates</span> }
+            </div>
             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" AlignItems="AlignItems.Center" Gap="8px">
                 <RadzenButton Icon="settings" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@OpenTableSettings" />
                 <RadzenButton Icon="sync" Size="ButtonSize.Small" Click="@SyncAsync" />
             </RadzenStack>
-        </RadzenStack>
+        </div>
+        @if (DateFiltersExpanded)
+        {
+            <div id="returns-date-panel" class="returns-date-panel">
+                <div class="returns-date-fields">
+                    <div class="returns-date-group">
+                        <label for="returns-order-from">Transfer Order Date</label>
+                        <div class="returns-date-inputs">
+                            <RadzenDatePicker TValue="DateTime?" @bind-Value="DraftOrderStart" Name="returns-order-from" InputAttributes="@(new Dictionary<string, object> { ["id"] = "returns-order-from", ["aria-label"] = "Transfer order from date" })" Placeholder="From date" DateFormat="MMM dd, yyyy" />
+                            <span aria-hidden="true">–</span>
+                            <RadzenDatePicker TValue="DateTime?" @bind-Value="DraftOrderEnd" InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Transfer order to date" })" Placeholder="To date" DateFormat="MMM dd, yyyy" />
+                        </div>
+                    </div>
+                    <div class="returns-date-group">
+                        <label for="returns-received-from">Received Date</label>
+                        <div class="returns-date-inputs">
+                            <RadzenDatePicker TValue="DateTime?" @bind-Value="DraftReceivedStart" InputAttributes="@(new Dictionary<string, object> { ["id"] = "returns-received-from", ["aria-label"] = "Received from date" })" Placeholder="From date" DateFormat="MMM dd, yyyy" />
+                            <span aria-hidden="true">–</span>
+                            <RadzenDatePicker TValue="DateTime?" @bind-Value="DraftReceivedEnd" InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Received to date" })" Placeholder="To date" DateFormat="MMM dd, yyyy" />
+                        </div>
+                        <small class="returns-date-hint">Matches any linked Item Receipt transaction date.</small>
+                    </div>
+                </div>
+                @if (!DraftDatesValid) { <small role="alert">Enter both dates for each range, with the start on or before the end.</small> }
+                <div class="returns-date-actions">
+                    <RadzenButton Text="Clear all" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@ClearDraftDates" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => DateFiltersExpanded = false)" />
+                    <RadzenButton Text="Apply filters" Size="ButtonSize.Small" Disabled="@(!DraftDatesValid)" Click="@ApplyDateFiltersAsync" />
+                </div>
+            </div>
+        }
     </HeaderTemplate>
     <GridColumns>
         <RadzenDataGridColumn TItem="ReturnsDataGridVM"

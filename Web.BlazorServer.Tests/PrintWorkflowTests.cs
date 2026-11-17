@@ -555,6 +555,55 @@ public class PrintWorkflowTests : TestContext
             "RTS" => RenderComponent<Web.BlazorServer.Components.Pages.Transaction.SupplierReturn.Components.SupplierReturnsDataGrid>(),
             _ => RenderComponent<Web.BlazorServer.Components.Pages.Transaction.TripTicket.Component.TripTicketDataGrid>()
         };
+        if (source == "RETURNS")
+        {
+            cut.WaitForAssertion(() => Assert.NotEmpty(countIntents));
+            Assert.Empty(cut.FindAll("#returns-date-panel"));
+            var beforeOpen = rowIntents.Count;
+            await cut.Find(".returns-date-toggle").ClickAsync(new());
+            var dates = cut.FindComponents<Radzen.Blazor.RadzenDatePicker<DateTime?>>();
+            Assert.All(dates, date => Assert.Null(date.Instance.Value));
+            var receivedStart = new DateTime(2026, 8, 1);
+            var receivedEnd = new DateTime(2026, 8, 31);
+            await cut.InvokeAsync(() => dates[2].Instance.ValueChanged.InvokeAsync(receivedStart));
+            Assert.True(cut.FindAll("button").Single(button => button.TextContent == "Apply filters").HasAttribute("disabled"));
+            await cut.InvokeAsync(() => dates[3].Instance.ValueChanged.InvokeAsync(receivedEnd));
+            Assert.Equal(beforeOpen, rowIntents.Count);
+            await cut.FindAll("button").Single(button => button.TextContent == "Cancel").ClickAsync(new());
+            await cut.Find(".returns-date-toggle").ClickAsync(new());
+            dates = cut.FindComponents<Radzen.Blazor.RadzenDatePicker<DateTime?>>();
+            Assert.Null(dates[2].Instance.Value);
+            for (var index = 0; index < 4; index++)
+            {
+                var value = index % 2 == 0 ? receivedStart : receivedEnd;
+                await cut.InvokeAsync(() => dates[index].Instance.ValueChanged.InvokeAsync(value));
+            }
+            countIntents.Clear();
+            await cut.FindAll("button").Single(button => button.TextContent == "Apply filters").ClickAsync(new());
+            Assert.Equal(beforeOpen + 1, rowIntents.Count);
+            Assert.Single(countIntents);
+            Assert.Equal(0, rowIntents.Last().Skip);
+            Assert.Empty(cut.FindAll("#returns-date-panel"));
+            Assert.Equal(2, cut.FindAll(".returns-date-chip").Count);
+            foreach (var intent in countIntents.Append(rowIntents.Last()))
+            {
+                Assert.Contains(intent.Filters, filter => filter.Property == "ReturnsReceivedDate" && Equals(filter.Value, receivedStart));
+                Assert.Contains(intent.Filters, filter => filter.Property == "ReturnsReceivedDate" && Equals(filter.Value, receivedEnd.AddDays(1)));
+                Assert.Equal(2, intent.Filters.Count(filter => filter.Property is "Date" or "tcf.trandate"));
+            }
+            await cut.Find(".returns-date-toggle").ClickAsync(new());
+            var beforeClear = rowIntents.Count;
+            await cut.FindAll("button").Single(button => button.TextContent == "Clear all").ClickAsync(new());
+            Assert.Equal(beforeClear, rowIntents.Count);
+            countIntents.Clear();
+            await cut.FindAll("button").Single(button => button.TextContent == "Apply filters").ClickAsync(new());
+            Assert.Equal(beforeClear + 1, rowIntents.Count);
+            Assert.Single(countIntents);
+            Assert.Empty(cut.FindAll(".returns-date-chip"));
+            Assert.All(countIntents.Append(rowIntents.Last()), intent =>
+                Assert.DoesNotContain(intent.Filters, filter => filter.Property is "ReturnsReceivedDate" or "Date" or "tcf.trandate"));
+            return;
+        }
         var picker = cut.FindComponent<GridDateRange>();
         cut.WaitForAssertion(() =>
         {

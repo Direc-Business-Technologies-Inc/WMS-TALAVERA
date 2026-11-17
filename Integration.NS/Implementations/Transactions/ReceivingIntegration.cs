@@ -498,6 +498,8 @@ public partial class ReceivingIntegration(
 
     private async Task<Application.DataTransferObjects.Others.NS.NetSuiteResponse<ReturnsDataGridDTO>> QueryReturnsListAsync(DataGridIntent intent, int? skipOverride = null)
     {
+        intent = intent.Snapshot();
+        var receivedDates = ExtractReturnsReceivedDates(intent);
         var includeCompletedReceived = intent.Filters.RemoveAll(filter => filter.Property == "IncludeCompletedReceived") > 0;
 
         if (intent.Sorts.Count == 0) intent.Sorts.Add(DataGridSortUtilities.Descending("ReferenceNumber"));
@@ -549,14 +551,16 @@ public partial class ReceivingIntegration(
                 [nameof(ReturnsDataGridDTO.PrintedIRCount)] = "NVL(ircount.printedcount, 0)",
                 [nameof(ReturnsDataGridDTO.SingleReceiptId)] = "NVL(ircount.singlereceiptid, 0)"
             }).ToDictionary())
-            .WithFilters([.. filters]).Build();
+            .WithFilters([.. filters]);
 
+        ApplyReturnsReceivedDates(query, receivedDates, "t.id");
+        var builtQuery = query.Build();
         if (skipOverride.HasValue)
         {
-            query.Offset = skipOverride.Value;
+            builtQuery.Offset = skipOverride.Value;
         }
 
-        var response = await query.ExecuteWithPaging<ReturnsDataGridDTO>(netsuiteService, intent.CancellationToken);
+        var response = await builtQuery.ExecuteWithPaging<ReturnsDataGridDTO>(netsuiteService, intent.CancellationToken);
         return response;
     }
 
@@ -1335,6 +1339,8 @@ public partial class ReceivingIntegration(
 
     private SuiteQLQueryBuilder CreateItemReceiptsQuery(DataGridIntent intent)
     {
+        intent = intent.Snapshot();
+        var receivedDates = ExtractReturnsReceivedDates(intent);
         var includeCompletedReceived = intent.Filters.RemoveAll(filter => filter.Property == "IncludeCompletedReceived") > 0;
         int[] allowedLocations = [-1];
         var locationClaim = httpContext.HttpContext?.User?.FindFirst("com.direcbusiness.wms.nsAllowedLocations")?.Value;
@@ -1377,7 +1383,7 @@ public partial class ReceivingIntegration(
             In("tcf.transferlocation", allowedLocations),
             returnsTransferScope);
 
-        return builderFactory.Create()
+        var query = builderFactory.Create()
             .Distinct()
             .Select(
                 ("TO_CHAR(t.trandate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(ItemReceiptDataGridDTO.Date)),
@@ -1405,6 +1411,33 @@ public partial class ReceivingIntegration(
             .WithPropertyMap(nameof(ItemReceiptDataGridDTO.Date), "t.trandate")
             .WithPropertyMap("Status", "BUILTIN.DF(tcf.status)")
             .WithDatagridIntent(intent);
+        ApplyReturnsReceivedDates(query, receivedDates, "tcf.id");
+        return query;
+    }
+
+    private static List<AppFilterDescriptor> ExtractReturnsReceivedDates(DataGridIntent intent)
+    {
+        var dates = intent.Filters.Where(filter => filter.Property == "ReturnsReceivedDate").ToList();
+        intent.Filters.RemoveAll(filter => filter.Property == "ReturnsReceivedDate");
+        foreach (var date in dates) date.Property = "receivedir.trandate";
+        return dates;
+    }
+
+    private void ApplyReturnsReceivedDates(SuiteQLQueryBuilder query, List<AppFilterDescriptor> dates, string sourceId)
+    {
+        if (dates.Count == 0) return;
+
+        // NetSuite rejects correlated EXISTS. A unique source-id derived table is
+        // the supported semi-join shape: no row fan-out and no extra HTTP reads.
+        var sources = builderFactory.Create()
+            .Distinct()
+            .Select(("receivedline.createdfrom", "sourceid"))
+            .From("transaction receivedir")
+            .Join("transactionline receivedline", "receivedline.transaction = receivedir.id AND receivedline.mainline = 'T'")
+            .WithFilters(Equal("receivedir.recordtype", "itemreceipt"))
+            .WithFilters([.. dates])
+            .Build();
+        query.Join($"({sources.Query}) receivedsources", $"receivedsources.sourceid = {sourceId}");
     }
 
 

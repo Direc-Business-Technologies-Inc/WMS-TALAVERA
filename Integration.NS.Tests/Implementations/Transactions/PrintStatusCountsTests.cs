@@ -16,6 +16,53 @@ namespace Integration.NS.Tests.Implementations.Transactions;
 
 public class PrintStatusCountsTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Returns_received_date_uses_conditional_unique_source_join_for_rows_and_badges(bool filtered)
+    {
+        var client = new CapturingNetSuiteClient();
+        var sut = Receiving(client);
+        var intent = new DataGridIntent { Take = 20 };
+        intent.Filters.Add(DataGridFilterUtilities.Equal("IncludeCompletedReceived", true));
+        if (filtered)
+        {
+            intent.Filters.Add(DataGridFilterUtilities.GreaterThanOrEqual("ReturnsReceivedDate", new DateTime(2026, 11, 5)));
+            intent.Filters.Add(DataGridFilterUtilities.LessThan("ReturnsReceivedDate", new DateTime(2026, 11, 6)));
+        }
+
+        await sut.GetReturnsListAsync(intent);
+        var rows = client.LastQuery!;
+        client.NextResult = new PrintStatusCountsDTO();
+        await sut.GetReceivingPrintStatusCounts(intent);
+        var badges = client.LastQuery!;
+
+        Assert.Equal(2, client.CallCount);
+        foreach (var sql in new[] { rows, badges })
+        {
+            Assert.DoesNotContain("ReturnsReceivedDate", sql);
+            Assert.DoesNotContain("EXISTS", sql);
+            Assert.Equal(filtered, sql.Contains("SELECT DISTINCT receivedline.createdfrom AS sourceid"));
+            if (filtered)
+            {
+                Assert.Contains("receivedir.recordtype = 'itemreceipt'", sql);
+                Assert.Contains("receivedline.mainline = 'T'", sql);
+                Assert.Contains("receivedir.trandate >=", sql);
+                Assert.Contains("receivedir.trandate <", sql);
+                Assert.Contains("2026-11-05", sql);
+                Assert.Contains("2026-11-06", sql);
+                Assert.DoesNotContain("TO_CHAR(receivedir.trandate", sql);
+            }
+        }
+        if (filtered)
+        {
+            Assert.Contains("receivedsources.sourceid = t.id", rows);
+            Assert.Contains("receivedsources.sourceid = tcf.id", badges);
+            Assert.Equal(2, intent.Filters.Count(filter => filter.Property == "ReturnsReceivedDate"));
+        }
+        Assert.Contains(intent.Filters, filter => filter.Property == "IncludeCompletedReceived");
+    }
+
     private static HttpContextAccessor Context() => new()
     {
         HttpContext = new DefaultHttpContext

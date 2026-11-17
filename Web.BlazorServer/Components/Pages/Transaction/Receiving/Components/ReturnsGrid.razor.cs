@@ -29,18 +29,48 @@ partial class ReturnsGrid
     DateTime? DateRangeStart;
     DateTime? DateRangeEnd;
     bool dateRangeApplied;
+    DateTime? ReceivedDateStart;
+    DateTime? ReceivedDateEnd;
+    bool DateFiltersExpanded;
+    DateTime? DraftOrderStart, DraftOrderEnd, DraftReceivedStart, DraftReceivedEnd;
+    int ActiveDateFilterCount => (dateRangeApplied ? 1 : 0) + (ReceivedDateStart.HasValue ? 1 : 0);
+    static string FormatRange(DateTime? start, DateTime? end) => $"{start:MMM d, yyyy} – {end:MMM d, yyyy}";
+    static bool ValidRange(DateTime? start, DateTime? end) =>
+        (!start.HasValue && !end.HasValue) || (start.HasValue && end.HasValue && start.Value.Date <= end.Value.Date);
+    bool DraftDatesValid => ValidRange(DraftOrderStart, DraftOrderEnd) && ValidRange(DraftReceivedStart, DraftReceivedEnd);
+
+    void ToggleDateFilters()
+    {
+        if (!DateFiltersExpanded)
+        {
+            DraftOrderStart = DateRangeStart;
+            DraftOrderEnd = DateRangeEnd;
+            DraftReceivedStart = ReceivedDateStart;
+            DraftReceivedEnd = ReceivedDateEnd;
+        }
+        DateFiltersExpanded = !DateFiltersExpanded;
+    }
+
+    void ClearDraftDates() => DraftOrderStart = DraftOrderEnd = DraftReceivedStart = DraftReceivedEnd = null;
+
+    async Task ApplyDateFiltersAsync()
+    {
+        if (!DraftDatesValid) return;
+        DateRangeStart = DraftOrderStart?.Date;
+        DateRangeEnd = DraftOrderEnd?.Date;
+        dateRangeApplied = DateRangeStart.HasValue;
+        ReceivedDateStart = DraftReceivedStart?.Date;
+        ReceivedDateEnd = DraftReceivedEnd?.Date;
+        DateFiltersExpanded = false;
+        await ReloadRowsAsync();
+        await PrintStatusView.RefreshCountsAsync();
+    }
     PrintStatusView PrintStatusView = default!;
     bool initialGridLoadSucceeded;
     bool initialCountRefreshRequested;
 
     Task OnGridDataLoaded()
     {
-        if (!dateRangeApplied)
-        {
-            var hasDates = PrintStatusFilter.TryGetDateRange(DataGrid.DGResult.Items, row => row.Date, out var range);
-            DateRangeStart = hasDates ? range.Start : null;
-            DateRangeEnd = hasDates ? range.End : null;
-        }
         if (!initialGridLoadSucceeded || initialCountRefreshRequested) return Task.CompletedTask;
         initialCountRefreshRequested = true;
         _ = InvokeAsync(async () => { await Task.Yield(); await PrintStatusView.RefreshCountsAsync(); });
@@ -55,19 +85,8 @@ partial class ReturnsGrid
         if (dateRangeApplied)
             PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd, "tcf.trandate");
         ApplyStatusCountFilter(intent);
+        ApplyReceivedDateFilter(intent);
         return await ReceivingHandler.GetReceivingPrintStatusCounts(intent, ct);
-    }
-
-    async Task DateRangeChanged((DateTime Start, DateTime End) range)
-    {
-        dateRangeApplied = true;
-        DateRangeStart = range.Start;
-        DateRangeEnd = range.End;
-        if (DataGrid.DataGrid.CurrentPage == 0)
-            await DataGrid.DataGrid.Reload();
-        else
-            await DataGrid.DataGrid.GoToPage(0);
-        await PrintStatusView.RefreshCountsAsync();
     }
 
     async Task PrintStatusChanged(PrintStatus status)
@@ -78,6 +97,9 @@ partial class ReturnsGrid
         else
             await DataGrid.DataGrid.GoToPage(0);
     }
+
+    void ApplyReceivedDateFilter(DataGridIntent intent) =>
+        PrintStatusFilter.ApplyDateRange(intent, ReceivedDateStart, ReceivedDateEnd, "ReturnsReceivedDate");
 
     Task ReloadFirstPageAsync() => Task.WhenAll(DataGrid.RefreshFirstPageOrThrowAsync(), PrintStatusView.RefreshCountsOrThrowAsync());
     Task SyncAsync() => Task.WhenAll(DataGrid.ReloadFirstPageAsync(), PrintStatusView.RefreshCountsAsync());
@@ -113,6 +135,7 @@ partial class ReturnsGrid
         intent.Filters.Add(DataGridFilterUtilities.Equal("IncludeCompletedReceived", true));
         if (dateRangeApplied)
             PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
+        ApplyReceivedDateFilter(intent);
     }
 
     async Task<DataGridResultVM<ReturnsDataGridVM>> LoadDataAsync(DataGridIntent intent)
