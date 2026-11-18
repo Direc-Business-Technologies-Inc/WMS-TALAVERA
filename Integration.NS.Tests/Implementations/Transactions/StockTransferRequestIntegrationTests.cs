@@ -27,16 +27,22 @@ namespace Integration.NS.Tests.Implementations.Transactions;
 public class StockTransferRequestIntegrationTests
 {
     [Theory]
-    [InlineData("TO")]
-    [InlineData("ICTO")]
-    [InlineData("Returns")]
-    public async Task Category_filter_uses_reference_name_and_preserves_compound_predicates(string list)
+    [InlineData("TO", LogicalOperatorEnum.OR, "OR")]
+    [InlineData("ICTO", LogicalOperatorEnum.OR, "OR")]
+    [InlineData("Returns", LogicalOperatorEnum.OR, "OR")]
+    [InlineData("TO", LogicalOperatorEnum.AND, "AND")]
+    [InlineData("ICTO", LogicalOperatorEnum.AND, "AND")]
+    [InlineData("Returns", LogicalOperatorEnum.AND, "AND")]
+    public async Task Category_filter_resolves_ids_and_preserves_compound_predicates(string list, LogicalOperatorEnum logicalOperator, string sqlOperator)
     {
         var (sut, client) = CreateCapturing();
+        client.QueryItems = (sql, _) => sql.Contains("FROM CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST")
+            ? [new StockTransferRequestIntegration.PurchaseCategoryMatch { Id = sql.Contains("%non%") ? 3 : 1 }]
+            : [];
         var intent = new DataGridIntent { Take = 10 };
         intent.Filters.Add(new AppFilterDescriptor
         {
-            LogicalOperator = LogicalOperatorEnum.OR,
+            LogicalOperator = logicalOperator,
             Filters =
             [
                 new() { Property = "PurchaseCategory", ComparisonOperator = ComparisonOperatorEnum.Contains, Value = "non" },
@@ -49,11 +55,16 @@ public class StockTransferRequestIntegrationTests
         else if (list == "ICTO") await sut.GetIntercompanyTransferOrderList(intent);
         else await sut.GetReturnsList(intent);
 
-        Assert.Contains("LEFT JOIN CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST strpc ON strpc.id = t.custbody_dbti_purchase_category", client.LastQuery);
-        Assert.Contains("(LOWER(strpc.name) LIKE LOWER('%non%') OR strpc.name = 'Trade')", client.LastQuery);
+        Assert.Contains(client.Queries, sql => sql.Contains("LOWER(pc.name) LIKE LOWER('%non%')"));
+        Assert.Contains(client.Queries, sql => sql.Contains("pc.name = 'Trade'"));
+        Assert.Contains($"(t.custbody_dbti_purchase_category IN (3) {sqlOperator} t.custbody_dbti_purchase_category IN (1))", client.LastQuery);
+        Assert.DoesNotContain("CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST", client.LastQuery);
         Assert.DoesNotContain("LOWER(BUILTIN.DF(t.custbody_dbti_purchase_category))", client.LastQuery);
         Assert.Contains("t.trandate >= TO_DATE('2026-11-10T00:00:00'", client.LastQuery);
         Assert.Contains("BUILTIN.DF(t.custbody_dbti_purchase_category)", client.LastQuery);
+        Assert.Equal("PurchaseCategory", intent.Filters[0].Filters[0].Property);
+        Assert.Equal(ComparisonOperatorEnum.Contains, intent.Filters[0].Filters[0].ComparisonOperator);
+        Assert.Equal("non", intent.Filters[0].Filters[0].Value);
     }
 
     [Fact]
@@ -70,21 +81,84 @@ public class StockTransferRequestIntegrationTests
     }
 
     [Theory]
-    [InlineData(ComparisonOperatorEnum.IsNull, "strpc.name IS NULL")]
-    [InlineData(ComparisonOperatorEnum.IsNotNull, "strpc.name IS NOT NULL")]
-    [InlineData(ComparisonOperatorEnum.NotEquals, "strpc.name != 'Trade'")]
-    [InlineData(ComparisonOperatorEnum.StartsWith, "LOWER(strpc.name) LIKE LOWER('Trade%')")]
-    [InlineData(ComparisonOperatorEnum.EndsWith, "LOWER(strpc.name) LIKE LOWER('%Trade')")]
+    [InlineData(ComparisonOperatorEnum.NotEquals, "pc.name != 'Trade'")]
+    [InlineData(ComparisonOperatorEnum.StartsWith, "LOWER(pc.name) LIKE LOWER('Trade%')")]
+    [InlineData(ComparisonOperatorEnum.EndsWith, "LOWER(pc.name) LIKE LOWER('%Trade')")]
     public async Task Category_filter_preserves_existing_operator_translation(ComparisonOperatorEnum op, string predicate)
     {
         var (sut, client) = CreateCapturing();
+        client.QueryItems = (sql, _) => sql.Contains("FROM CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST")
+            ? [new StockTransferRequestIntegration.PurchaseCategoryMatch { Id = 2 },
+               new StockTransferRequestIntegration.PurchaseCategoryMatch { Id = 3 }]
+            : [];
         var intent = new DataGridIntent { Take = 10 };
         intent.Filters.Add(new AppFilterDescriptor
         {
             Property = "PurchaseCategory", ComparisonOperator = op, Value = "Trade"
         });
         await sut.GetTransferOrderList(intent);
-        Assert.Contains(predicate, client.LastQuery);
+        Assert.Contains(predicate, client.Queries[0]);
+        Assert.Contains("pc.name IS NOT NULL", client.Queries[0]);
+        Assert.Contains("t.custbody_dbti_purchase_category IN (2,3)", client.LastQuery);
+        Assert.DoesNotContain("pc.name", client.LastQuery);
+    }
+
+    [Theory]
+    [InlineData(ComparisonOperatorEnum.IsNull, "IS NULL")]
+    [InlineData(ComparisonOperatorEnum.IsNotNull, "IS NOT NULL")]
+    public async Task Category_null_filters_use_raw_column_without_lookup(ComparisonOperatorEnum op, string predicate)
+    {
+        var (sut, client) = CreateCapturing();
+        var intent = new DataGridIntent();
+        intent.Filters.Add(new() { Property = "PurchaseCategory", ComparisonOperator = op });
+        await sut.GetTransferOrderList(intent);
+        Assert.Single(client.Queries);
+        Assert.Contains("t.custbody_dbti_purchase_category " + predicate, client.LastQuery);
+    }
+
+    [Fact]
+    public async Task Empty_category_match_stays_false_inside_mixed_or_group()
+    {
+        var (sut, client) = CreateCapturing();
+        var intent = new DataGridIntent();
+        intent.Filters.Add(new()
+        {
+            LogicalOperator = LogicalOperatorEnum.OR,
+            Filters =
+            [
+                new() { Property = "PurchaseCategory", ComparisonOperator = ComparisonOperatorEnum.Contains, Value = "missing" },
+                DataGridFilterUtilities.Equal("ReferenceNumber", "TO-1")
+            ]
+        });
+        await sut.GetTransferOrderList(intent);
+        Assert.Contains("(t.custbody_dbti_purchase_category IN (-1) OR t.tranid = 'TO-1')", client.LastQuery);
+        Assert.DoesNotContain("IN ()", client.LastQuery);
+    }
+
+    [Fact]
+    public async Task Category_lookup_failure_does_not_fall_back_to_unfiltered_transactions()
+    {
+        var (sut, client) = CreateCapturing();
+        client.NextException = new InvalidOperationException("lookup failed");
+        var intent = new DataGridIntent();
+        intent.Filters.Add(new() { Property = "PurchaseCategory", ComparisonOperator = ComparisonOperatorEnum.Contains, Value = "non" });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetTransferOrderList(intent));
+        Assert.Single(client.Queries);
+        Assert.Contains("FROM CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST", client.LastQuery);
+        Assert.Equal("PurchaseCategory", intent.Filters[0].Property);
+    }
+
+    [Fact]
+    public async Task Cancellation_during_category_lookup_prevents_transaction_fetch()
+    {
+        var (sut, client) = CreateCapturing();
+        using var cts = new CancellationTokenSource();
+        client.QueryItems = (_, _) => { cts.Cancel(); return []; };
+        var intent = new DataGridIntent { CancellationToken = cts.Token };
+        intent.Filters.Add(new() { Property = "PurchaseCategory", ComparisonOperator = ComparisonOperatorEnum.Contains, Value = "non" });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.GetTransferOrderList(intent));
+        Assert.Single(client.Queries);
+        Assert.Equal(cts.Token, client.LastCancellationToken);
     }
 
     [Fact]

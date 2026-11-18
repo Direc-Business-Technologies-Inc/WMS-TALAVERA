@@ -28,6 +28,7 @@ internal class StockTransferRequestIntegration(
 {
     public async Task<(IEnumerable<StockTransferRequestDataGridDTO> Data, int Count)> GetIntercompanyTransferOrderList(DataGridIntent intent)
     {
+        intent = await ResolvePurchaseCategoryFiltersAsync(intent);
         if (intent.Sorts.Count == 0)
             intent.Sorts.Add(DataGridSortUtilities.Descending(nameof(StockTransferRequestDataGridNSDTO.ReferenceNumber)));
 
@@ -38,7 +39,7 @@ internal class StockTransferRequestIntegration(
         // (known-small: 25 rows in prod), apply the 3VL-equivalent predicate in
         // memory, then sort+page here.
         var baseRows = await FetchAllBaseRowsAsync(
-            WithPurchaseCategoryFilterMapping(BuildIntercompanyBaseQuery(intent), intent), intent.CancellationToken);
+            BuildIntercompanyBaseQuery(intent), intent.CancellationToken);
 
         var filtered = baseRows.Where(PassesPurchaseCategoryFilter).ToList();
         return SliceFilteredPage(filtered, intent);
@@ -81,6 +82,7 @@ internal class StockTransferRequestIntegration(
 
     public async Task<(IEnumerable<StockTransferRequestDataGridDTO> Data, int Count)> GetReturnsList(DataGridIntent intent)
     {
+        intent = await ResolvePurchaseCategoryFiltersAsync(intent);
 
         if (intent.Sorts.Count == 0)
             intent.Sorts.Add(DataGridSortUtilities.Descending(nameof(StockTransferRequestDataGridNSDTO.ReferenceNumber)));
@@ -116,13 +118,14 @@ internal class StockTransferRequestIntegration(
                 .WithFromOrToSubsidiaries(httpContextAccessor, "t")
                 .WithPropertyMap(nameof(StockTransferRequestDataGridNSDTO.Date), "t.trandate")
                 .WithDatagridIntent(intent);
-        var query = WithPurchaseCategoryFilterMapping(builder, intent).Build();
+        var query = builder.Build();
         var response = await query.ExecuteWithPaging<StockTransferRequestDataGridNSDTO>(netsuiteService, intent.CancellationToken);
         return (response.items.Select(ConvertDataGridDTO), response.totalResults);
     }
 
     public async Task<(IEnumerable<StockTransferRequestDataGridDTO> Data, int Count)> GetTransferOrderList(DataGridIntent intent)
     {
+        intent = await ResolvePurchaseCategoryFiltersAsync(intent);
 
         if (intent.Sorts.Count == 0)
             intent.Sorts.Add(DataGridSortUtilities.Descending(nameof(StockTransferRequestDataGridNSDTO.ReferenceNumber)));
@@ -130,7 +133,7 @@ internal class StockTransferRequestIntegration(
         // Same rationale as ICTO above: the purchase-category OR-group is a
         // ~45s full scan in NetSuite, the base predicates are ~1-2s.
         var baseRows = await FetchAllBaseRowsAsync(
-            WithPurchaseCategoryFilterMapping(BuildTransferOrderBaseQuery(intent), intent), intent.CancellationToken);
+            BuildTransferOrderBaseQuery(intent), intent.CancellationToken);
 
         var filtered = baseRows.Where(PassesPurchaseCategoryFilter).ToList();
         return SliceFilteredPage(filtered, intent);
@@ -170,20 +173,63 @@ internal class StockTransferRequestIntegration(
                 .WithPropertyMap(nameof(StockTransferRequestDataGridNSDTO.Date), "t.trandate")
                 .WithDatagridIntent(intent);
 
-    // Resolve the display-name predicate on the small reference list instead of
-    // evaluating BUILTIN.DF for transaction candidates. Keep the original select
-    // and business rules, and leave unfiltered queries entirely unchanged.
-    private static SuiteQLQueryBuilder WithPurchaseCategoryFilterMapping(SuiteQLQueryBuilder builder, DataGridIntent intent)
+    internal sealed class PurchaseCategoryMatch
     {
-        static bool HasCategoryFilter(AppFilterDescriptor filter) =>
-            filter.Property == nameof(StockTransferRequestDataGridNSDTO.PurchaseCategory)
-            || filter.Filters.Any(HasCategoryFilter);
+        public int Id { get; set; }
+    }
 
-        if (!intent.Filters.Any(HasCategoryFilter)) return builder;
+    // NetSuite probes: the joined-name predicate times out, while the same
+    // transaction query using category IDs completes in ~3s. Evaluate each name
+    // condition on the reference list, preserving its position in the filter tree.
+    private async Task<DataGridIntent> ResolvePurchaseCategoryFiltersAsync(DataGridIntent source)
+    {
+        var intent = source.Snapshot();
+        foreach (var filter in intent.Filters)
+            await ResolveAsync(filter);
+        return intent;
 
-        return builder
-            .LeftJoin("CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST strpc", on: "strpc.id = t.custbody_dbti_purchase_category")
-            .WithPropertyMap(nameof(StockTransferRequestDataGridNSDTO.PurchaseCategory), "strpc.name");
+        async Task ResolveAsync(AppFilterDescriptor filter)
+        {
+            intent.CancellationToken.ThrowIfCancellationRequested();
+            if (filter.Filters.Count > 0)
+            {
+                foreach (var child in filter.Filters) await ResolveAsync(child);
+                return;
+            }
+            if (filter.Property != nameof(StockTransferRequestDataGridNSDTO.PurchaseCategory)) return;
+
+            const string categoryColumn = "t.custbody_dbti_purchase_category";
+            if (filter.ComparisonOperator is ComparisonOperatorEnum.IsNull or ComparisonOperatorEnum.IsNotNull)
+            {
+                filter.Property = categoryColumn;
+                return;
+            }
+
+            filter.Property = "pc.name";
+            var query = builderFactory.Create()
+                .Select(("pc.id", nameof(PurchaseCategoryMatch.Id)))
+                .From("CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST pc")
+                .WithFilter(filter)
+                .WithFilters(new AppFilterDescriptor { Property = "pc.name", ComparisonOperator = ComparisonOperatorEnum.IsNotNull })
+                .Build();
+            var ids = new List<int>();
+            const int pageSize = 1000;
+            for (var offset = 0; ; offset += pageSize)
+            {
+                intent.CancellationToken.ThrowIfCancellationRequested();
+                var response = await netsuiteService.ExecuteSuiteQLQuery<PurchaseCategoryMatch>(
+                    query.Query + " ORDER BY pc.id", pageSize, offset, intent.CancellationToken);
+                ids.AddRange(response.items.Select(row => row.Id));
+                if (response.items.Count < pageSize) break;
+            }
+
+            filter.Property = categoryColumn;
+            filter.ComparisonOperator = ComparisonOperatorEnum.In;
+            filter.FilterValueType = FilterValueTypeEnum.Number;
+            // NetSuite internal IDs are positive. An impossible ID keeps an empty
+            // match false even inside an OR group, without generating invalid IN ().
+            filter.Value = ids.Count == 0 ? new[] { -1 } : ids.Distinct().ToArray();
+        }
     }
 
     /// <summary>
