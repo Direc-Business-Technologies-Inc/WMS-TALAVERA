@@ -521,7 +521,7 @@ public partial class ReceivingIntegration(
         List<AppFilterDescriptor> filters =
         [
             In("t.recordtype", new string[] { "intercompanytransferorder", "transferorder" }),
-            In("t.status", includeCompletedReceived ? new string[] { "F", "E", "G" } : new string[] { "F", "E" }),
+            In("t.status", includeCompletedReceived ? new string[] { "D", "F", "E", "G" } : new string[] { "D", "F", "E" }),
             Any(
                 Equal("t.custbody_dbti_transfer_category", 3),
                 Equal("t.custbody_dbti_transfer_category", 4)),
