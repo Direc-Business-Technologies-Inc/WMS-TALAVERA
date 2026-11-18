@@ -1,5 +1,6 @@
 using Shared.Entities;
 using Shared.Libraries.Utilities;
+using System.Globalization;
 
 namespace Web.BlazorServer.Components.Custom;
 
@@ -17,9 +18,10 @@ public static class PrintStatusFilter
     private const string PrintCountColumn = "t.custbody_wms_print_count";
 
     public static void Apply(DataGridIntent intent, PrintStatus status,
-        string approvalColumn = "t.custbody_dbti_custom_approval_status")
+        string approvalColumn = "t.custbody_dbti_custom_approval_status",
+        IReadOnlyCollection<int>? printableApprovalStatuses = null)
     {
-        ApplyApproval(intent, status, approvalColumn);
+        ApplyApproval(intent, status, approvalColumn, printableApprovalStatuses);
         intent.Filters.RemoveAll(filter => filter.Property == PrintCountColumn ||
             filter.Filters?.Any(child => child.Property == PrintCountColumn) == true);
 
@@ -32,11 +34,18 @@ public static class PrintStatusFilter
     }
 
     public static void ApplyApproval(DataGridIntent intent, PrintStatus status,
-        string approvalColumn = "t.custbody_dbti_custom_approval_status")
+        string approvalColumn = "t.custbody_dbti_custom_approval_status",
+        IReadOnlyCollection<int>? printableApprovalStatuses = null)
     {
         intent.Filters.RemoveAll(filter => filter.Property == approvalColumn);
         if (status == PrintStatus.ForPrinting)
-            intent.Filters.Add(DataGridFilterUtilities.Equal(approvalColumn, NetSuiteApprovalStatus.Approved));
+        {
+            if (printableApprovalStatuses is null)
+                intent.Filters.Add(DataGridFilterUtilities.Equal(approvalColumn, NetSuiteApprovalStatus.Approved));
+            else
+                intent.Filters.Add(DataGridFilterUtilities.In(approvalColumn,
+                    printableApprovalStatuses.Select(id => id.ToString(CultureInfo.InvariantCulture)).ToArray()));
+        }
     }
 
     public static void ApplyDateRange(DataGridIntent intent, DateTime? start, DateTime? end, string property = "Date")

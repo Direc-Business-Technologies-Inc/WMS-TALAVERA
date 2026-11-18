@@ -2,11 +2,7 @@
 @inject Radzen.DialogService DialogService
 
 <div class="rts-bulk-confirmation">
-    @if (!ReadOnly)
-    {
-        <p>Submit these @Rows.Count RTS records for bulk fulfillment? This creates a request in NetSuite. Fulfillment is processed separately.</p>
-    }
-    else if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    @if (ReadOnly && !string.IsNullOrWhiteSpace(ErrorMessage))
     {
         <p class="rz-text-danger">@ErrorMessage</p>
     }
@@ -43,7 +39,7 @@
         <RadzenButton Text="@(ReadOnly ? "Close" : "Cancel")" ButtonStyle="ButtonStyle.Light" Click="@(() => DialogService.Close(false))" />
         @if (!ReadOnly)
         {
-            <RadzenButton Text="Submit Request" ButtonStyle="ButtonStyle.Success" Disabled="@(Rows.Select(row => row.Id).Distinct().Count() < 2)" Click="@(() => DialogService.Close(Memo))" />
+            <RadzenButton Text="Submit Request" ButtonStyle="ButtonStyle.Success" Disabled="@(Rows.Select(row => row.Id).Distinct().Count() < 2)" Click="OpenSubmitConfirmation" />
         }
     </div>
 </div>
@@ -54,6 +50,17 @@
     [Parameter] public string? ErrorMessage { get; set; }
     string SearchText = string.Empty;
     string Memo = string.Empty;
+
+    async Task OpenSubmitConfirmation()
+    {
+        var confirmed = await DialogService.Confirm(
+            $"Submit these {Rows.Count} RTS records for bulk fulfillment? This creates a request in NetSuite. Fulfillment is processed separately.",
+            "Confirm Bulk Fulfillment Request",
+            new Radzen.ConfirmOptions { OkButtonText = "Submit Request", CancelButtonText = "Cancel" });
+
+        if (confirmed == true)
+            DialogService.Close(Memo);
+    }
 
     IEnumerable<SupplierReturnDataGridVM> FilteredRows => Rows.Where(row =>
         string.IsNullOrWhiteSpace(SearchText) ||

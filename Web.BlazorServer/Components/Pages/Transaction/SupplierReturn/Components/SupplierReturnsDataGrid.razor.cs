@@ -5,6 +5,7 @@ using Web.BlazorServer.Components.Custom;
 using Web.BlazorServer.Components.Shared.Others;
 using Web.BlazorServer.Handlers.Repositories.Transaction.SupplierReturn;
 using Web.BlazorServer.ViewModels.Transaction.SupplierReturn;
+using Shared.Libraries.Utilities;
 
 namespace Web.BlazorServer.Components.Pages.Transaction.SupplierReturn.Components;
 
@@ -95,7 +96,13 @@ public partial class SupplierReturnsDataGrid
 
     async Task<(IEnumerable<SupplierReturnDataGridVM>, int)> LoadDataAsync(DataGridIntent intent)
     {
-        PrintStatusFilter.Apply(intent, SelectedPrintStatus);
+        PrintStatusFilter.Apply(intent, SelectedPrintStatus,
+            printableApprovalStatuses:
+            [
+                NetSuiteApprovalStatus.PendingWarehouseManagerApproval,
+                NetSuiteApprovalStatus.PendingAreaManagerApproval,
+                NetSuiteApprovalStatus.Approved
+            ]);
         if (dateRangeApplied)
             PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
 

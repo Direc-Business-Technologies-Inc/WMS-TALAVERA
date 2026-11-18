@@ -1,5 +1,6 @@
 using Integration.NS.Services;
 using Shared.Entities;
+using Shared.Libraries.Utilities;
 using Web.BlazorServer.Components.Custom;
 using Xunit;
 
@@ -134,6 +135,26 @@ public class ApprovedPrintStatusFilterTests
         if (packing) PackingFulfillmentPrintStatusFilter.ApplyToFulfillments(intent, PrintStatus.All, source, 7);
         else ReceivingReceiptPrintStatusFilter.ApplyToReceipts(intent, PrintStatus.All, source);
         Assert.Contains($"tcf.status IN {statuses}", Query(intent));
+    }
+
+    [Fact]
+    public void RTS_for_printing_includes_approved_and_pending_approval_statuses()
+    {
+        var intent = new DataGridIntent();
+        PrintStatusFilter.Apply(intent, PrintStatus.ForPrinting,
+            printableApprovalStatuses:
+            [
+                NetSuiteApprovalStatus.PendingWarehouseManagerApproval,
+                NetSuiteApprovalStatus.PendingAreaManagerApproval,
+                NetSuiteApprovalStatus.Approved
+            ]);
+
+        var query = Query(intent);
+        Assert.Contains("t.custbody_dbti_custom_approval_status IN", query);
+        Assert.Contains("'19'", query);
+        Assert.Contains("'25'", query);
+        Assert.Contains("'4'", query);
+        Assert.Contains("t.custbody_wms_print_count IS NULL", query);
     }
 
     [Theory]

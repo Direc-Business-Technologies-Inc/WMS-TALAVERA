@@ -290,6 +290,7 @@ public class SupplierReturnPreferredVendorValidationTests
     [Theory]
     [InlineData("Trade", "Bad Order", true)]
     [InlineData("Trade", "Good Order", false)]
+    [InlineData("Trade", "Pull-out Items", false)]
     [InlineData("Non-trade", "Bad Order", true)]
     [InlineData("Non-trade", "Good Order", true)]
     [InlineData("Non-trade", null, true)]
@@ -312,13 +313,17 @@ public class SupplierReturnPreferredVendorValidationTests
         await sut.SubmitSupplierReturnForApproval(data);
 
         Assert.Single(client.Writes);
-        Assert.Equal(HttpMethod.Put, client.LastMethod);
+        Assert.Equal(eligible ? HttpMethod.Put : HttpMethod.Patch, client.LastMethod);
         if (!eligible)
         {
+            Assert.EndsWith("/record/v1/vendorReturnAuthorization/123", client.LastUrl);
             using var pendingPayload = System.Text.Json.JsonDocument.Parse(client.LastBody!);
-            Assert.Equal("A", pendingPayload.RootElement.GetProperty("values").GetProperty("orderstatus").GetString());
-            Assert.Equal("25", pendingPayload.RootElement.GetProperty("values").GetProperty("custbody_dbti_custom_approval_status").GetString());
+            Assert.False(pendingPayload.RootElement.TryGetProperty("orderstatus", out _));
+            Assert.True(pendingPayload.RootElement.GetProperty("custbody_dbti_submitted_for_approval").GetBoolean());
+            Assert.Equal(25, pendingPayload.RootElement.GetProperty("custbody_dbti_custom_approval_status").GetInt32());
         }
+        else
+            Assert.Contains("?script=1848&deploy=1", client.LastUrl);
     }
 
     [Theory]
@@ -347,9 +352,7 @@ public class SupplierReturnPreferredVendorValidationTests
     [InlineData("Warehouse Manager", 19)]
     [InlineData("Area Manager", 25)]
     [InlineData(" area manager ", 25)]
-    [InlineData(null, 0)]
-    [InlineData("Category Manager", 0)]
-    public async Task Ineligible_submission_routes_using_saved_next_approver_role(string? role, int statusId)
+    public async Task Ineligible_submission_patches_role_based_pending_status(string role, int statusId)
     {
         var (sut, client) = Create();
         var original = client.OnQuery;
@@ -361,21 +364,36 @@ public class SupplierReturnPreferredVendorValidationTests
             } : original!(query, type);
         var data = SampleReturn();
         data.Id = 123;
-        if (statusId == 0)
-        {
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SubmitSupplierReturnForApproval(data));
-            Assert.Contains("Next Approver Role", error.Message);
-            Assert.Empty(client.Writes);
-            return;
-        }
 
         await sut.SubmitSupplierReturnForApproval(data);
 
         Assert.Single(client.Writes);
-        Assert.Equal(HttpMethod.Put, client.LastMethod);
+        Assert.Equal(HttpMethod.Patch, client.LastMethod);
         using var body = System.Text.Json.JsonDocument.Parse(client.LastBody!);
-        Assert.Equal(statusId.ToString(), body.RootElement.GetProperty("values").GetProperty("custbody_dbti_custom_approval_status").GetString());
-        Assert.True(body.RootElement.GetProperty("values").GetProperty("custbody_dbti_submitted_for_approval").GetBoolean());
+        Assert.True(body.RootElement.GetProperty("custbody_dbti_submitted_for_approval").GetBoolean());
+        Assert.Equal(statusId, body.RootElement.GetProperty("custbody_dbti_custom_approval_status").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Category Manager")]
+    public async Task Ineligible_submission_rejects_unmapped_next_approver_without_writing(string? role)
+    {
+        var (sut, client) = Create();
+        var original = client.OnQuery;
+        client.OnQuery = (query, type) => type == typeof(SupplierReturnIntegration.ApprovalEligibility)
+            ? new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
+            {
+                items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Pull-out Items",
+                    NativeStatus = "A", NextApproverRole = role }]
+            } : original!(query, type);
+        var data = SampleReturn();
+        data.Id = 123;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SubmitSupplierReturnForApproval(data));
+
+        Assert.Contains("Next Approver Role", error.Message);
+        Assert.Empty(client.Writes);
     }
 
     [Fact]
@@ -391,7 +409,7 @@ public class SupplierReturnPreferredVendorValidationTests
     }
 
     [Fact]
-    public async Task Ineligible_submission_reports_a_workflow_overwriting_custom_pending_status()
+    public async Task Ineligible_submission_restores_pending_status_after_workflow_sets_approved()
     {
         var (sut, client) = Create();
         var queryFixture = client.OnQuery;
@@ -399,15 +417,20 @@ public class SupplierReturnPreferredVendorValidationTests
             ? new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
             {
                 items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Good Order",
-                    NativeStatus = "A", CustomApprovalStatusId = client.Writes.Count > 0 ? 4 : 25, NextApproverRole = "Area Manager" }]
+                    NativeStatus = "A", CustomApprovalStatusId = client.Writes.Count == 0 ? 25 : client.Writes.Count == 1 ? 4 : 25, NextApproverRole = "Area Manager" }]
             } : queryFixture!(query, type);
         var data = SampleReturn();
         data.Id = 123;
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SubmitSupplierReturnForApproval(data));
+        Assert.True(await sut.SubmitSupplierReturnForApproval(data));
 
-        Assert.Contains("workflow", error.Message);
-        Assert.Single(client.Writes);
+        Assert.Equal(2, client.Writes.Count);
+        Assert.All(client.Writes, write =>
+        {
+            Assert.Equal(HttpMethod.Patch, write.Method);
+            using var body = System.Text.Json.JsonDocument.Parse(write.Body!);
+            Assert.Equal(25, body.RootElement.GetProperty("custbody_dbti_custom_approval_status").GetInt32());
+        });
     }
 
     [Fact]
