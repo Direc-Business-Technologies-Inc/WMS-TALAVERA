@@ -26,49 +26,66 @@ public class SupplierReturnPreferredVendorValidationTests
         var client = new RestCapturingNetSuiteClient
         {
             WriteResponse = System.Text.Json.JsonSerializer.SerializeToElement(new { success = true, id = 123 }),
-            OnQuery = (query, type) =>
+            CreationLocation = "/record/v1/vendorReturnAuthorization/123"
+        };
+        client.OnQuery = (query, type) =>
+        {
+            if (type == typeof(SupplierReturnIntegration.ApprovalEligibility))
             {
-                if (type == typeof(SupplierReturnIntegration.ApprovalEligibility))
-                    return new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
-                    {
-                        items = [new() { Id = 123, PurchaseCategory = "Trade", ReturnCategory = "Good Order", NativeStatus = "A", CustomApprovalStatusId = 25, NextApproverRole = "Area Manager" }]
-                    };
-                if (type == typeof(SupplierReturnPreferredVendorLineNSDTO))
+                var isCreation = client.Writes.Any(write => write.Method == HttpMethod.Post);
+                var draftPatchCount = client.Writes.Count(write => write.Method == HttpMethod.Patch);
+                var draftPersisted = isCreation && draftPatchCount >= 2;
+                return new NetSuiteResponse<SupplierReturnIntegration.ApprovalEligibility>
                 {
-                    return new NetSuiteResponse<SupplierReturnPreferredVendorLineNSDTO>
+                    items = [new()
                     {
-                        items =
-                        [
-                            new SupplierReturnPreferredVendorLineNSDTO
-                            {
-                                ItemId = 101,
-                                ItemCode = "ITEM-101",
-                                LineNumber = 4,
-                                LocationId = 5,
-                                VendorId = poLineVendorId,
-                                PurchaseOrderVendorId = poHeaderVendorId,
-                                PurchaseOrderSubsidiaryId = poHeaderSubsidiaryId
-                            }
-                        ],
-                        totalResults = 1
-                    };
-                }
-
-                if (type == typeof(ItemsNSDTO))
-                {
-                    var item = query.Contains("aggregateitemlocation", StringComparison.OrdinalIgnoreCase)
-                        ? new ItemsNSDTO { Id = 101, QuantityOnHand = 5 }
-                        : new ItemsNSDTO
-                        {
-                            Id = 101,
-                            PreferredVendorId = preferredVendorId,
-                            SubsidiaryId = locationSubsidiaryId
-                        };
-                    return new NetSuiteResponse<ItemsNSDTO> { items = [item], totalResults = 1 };
-                }
-
-                return null;
+                        Id = 123,
+                        PurchaseCategory = "Trade",
+                        ReturnCategory = "Good Order",
+                        NativeStatus = isCreation ? "B" : "A",
+                        CustomApprovalStatusId = isCreation
+                            ? draftPersisted ? NetSuiteApprovalStatus.Draft : NetSuiteApprovalStatus.Approved
+                            : 25,
+                        SubmittedForApproval = isCreation && !draftPersisted ? "T" : "F",
+                        NextApproverRole = "Area Manager"
+                    }]
+                };
             }
+            if (type == typeof(SupplierReturnPreferredVendorLineNSDTO))
+            {
+                return new NetSuiteResponse<SupplierReturnPreferredVendorLineNSDTO>
+                {
+                    items =
+                    [
+                        new SupplierReturnPreferredVendorLineNSDTO
+                        {
+                            ItemId = 101,
+                            ItemCode = "ITEM-101",
+                            LineNumber = 4,
+                            LocationId = 5,
+                            VendorId = poLineVendorId,
+                            PurchaseOrderVendorId = poHeaderVendorId,
+                            PurchaseOrderSubsidiaryId = poHeaderSubsidiaryId
+                        }
+                    ],
+                    totalResults = 1
+                };
+            }
+
+            if (type == typeof(ItemsNSDTO))
+            {
+                var item = query.Contains("aggregateitemlocation", StringComparison.OrdinalIgnoreCase)
+                    ? new ItemsNSDTO { Id = 101, QuantityOnHand = 5 }
+                    : new ItemsNSDTO
+                {
+                    Id = 101,
+                    PreferredVendorId = preferredVendorId,
+                    SubsidiaryId = locationSubsidiaryId
+                };
+                return new NetSuiteResponse<ItemsNSDTO> { items = [item], totalResults = 1 };
+            }
+
+            return null;
         };
         var sut = new SupplierReturnIntegration(client, new HttpContextAccessor(), new SuiteQLQueryBuilderFactoryService());
         return (sut, client);
@@ -183,8 +200,20 @@ public class SupplierReturnPreferredVendorValidationTests
 
         await sut.CreateSupplierReturn(SampleReturn());
 
+        AssertCreationLeavesReturnInDraft(client);
+        Assert.Contains("custcol_dbti_vendor", client.Writes[0].Body);
+    }
+
+    [Fact]
+    public async Task Create_fails_when_netSuite_does_not_return_the_created_record_location()
+    {
+        var (sut, client) = Create();
+        client.CreationLocation = null;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.CreateSupplierReturn(SampleReturn()));
+
+        Assert.Contains("valid record location", error.Message);
         Assert.Single(client.Writes);
-        Assert.Contains("custcol_dbti_vendor", client.LastBody);
     }
 
     [Fact]
@@ -223,8 +252,30 @@ public class SupplierReturnPreferredVendorValidationTests
 
         await sut.CreateSupplierReturnFromPurchaseOrder(data);
 
-        Assert.Single(client.Writes);
+        AssertCreationLeavesReturnInDraft(client);
         Assert.Contains(client.Queries, query => query.Contains("t.id = 456") && query.Contains("purchaseorder"));
+    }
+
+    private static void AssertCreationLeavesReturnInDraft(RestCapturingNetSuiteClient client)
+    {
+        Assert.Equal(3, client.Writes.Count);
+        Assert.Equal(HttpMethod.Post, client.Writes[0].Method);
+        Assert.Equal(HttpMethod.Patch, client.Writes[1].Method);
+        Assert.Equal(HttpMethod.Patch, client.Writes[2].Method);
+        Assert.EndsWith("/record/v1/vendorReturnAuthorization/123", client.Writes[1].Url);
+        Assert.EndsWith("/record/v1/vendorReturnAuthorization/123", client.Writes[2].Url);
+
+        using var creation = System.Text.Json.JsonDocument.Parse(client.Writes[0].Body!);
+        Assert.Equal("A", creation.RootElement.GetProperty("orderStatus").GetString());
+        foreach (var write in client.Writes)
+        {
+            using var body = System.Text.Json.JsonDocument.Parse(write.Body!);
+            Assert.Equal(NetSuiteApprovalStatus.Draft,
+                body.RootElement.GetProperty("custbody_dbti_custom_approval_status").GetInt32());
+            Assert.False(body.RootElement.GetProperty("custbody_dbti_submitted_for_approval").GetBoolean());
+            if (write.Method == HttpMethod.Patch)
+                Assert.False(body.RootElement.TryGetProperty("orderStatus", out _));
+        }
     }
 
     [Fact]

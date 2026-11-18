@@ -22,6 +22,12 @@ Non-trade RTS records are eligible regardless of return category. Missing or
 unrecognized category names do not satisfy the rule. Eligibility is evaluated
 from a fresh NetSuite read, not from category values supplied by the browser.
 
+Newly created RTS records remain in custom Draft (`2`) with
+`custbody_dbti_submitted_for_approval` false, regardless of auto-approval
+eligibility. After the create/transform request, WMS reapplies and verifies
+these custom-field values using the created record ID returned by NetSuite.
+Auto-approval is performed only by the explicit **Submit for Approval** action.
+
 For an ineligible RTS whose native status is Pending Approval (`A`), WMS uses
 the NetSuite REST record service `PATCH` to set
 `custbody_dbti_submitted_for_approval` to true and the custom approval field to
