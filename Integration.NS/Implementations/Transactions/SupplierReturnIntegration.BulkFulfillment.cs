@@ -43,7 +43,8 @@ public partial class SupplierReturnIntegration
     {
         if (bulkId <= 0 || allowedSubsidiaries.Count == 0) return [];
         var referencesQuery = builderFactory.Create()
-            .Select(("bf.custrecord_bf_return_to_supplier_ids", nameof(BulkFulfillmentReturnIds.ReturnIds)))
+            // Use the native field name so the response contract matches the NetSuite custom field.
+            .Select(("bf.custrecord_bf_return_to_supplier_ids", null))
             .From("customrecord_bulk_fulfillment bf")
             .WithFilters(DataGridFilterUtilities.Equal("bf.id", bulkId))
             .Build();

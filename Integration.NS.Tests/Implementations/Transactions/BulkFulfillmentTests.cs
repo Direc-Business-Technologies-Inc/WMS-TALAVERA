@@ -30,6 +30,32 @@ public class BulkFulfillmentTests
     }
 
     [Fact]
+    public async Task Native_suiteql_reference_response_resolves_the_reported_bulk_run()
+    {
+        const string json = """
+            {"items":[{"custrecord_bf_return_to_supplier_ids":"215453, 218749"}],"totalResults":1}
+            """;
+        var response = JsonSerializer.Deserialize<Application.DataTransferObjects.Others.NS.NetSuiteResponse<BulkFulfillmentReturnIds>>(
+            json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var references = Assert.Single(response!.items);
+        Assert.Equal("215453, 218749", references.ReturnIds);
+
+        var (sut, client) = Create();
+        client.QueryItems.Add(references);
+        client.QueryItems.Add(new SupplierReturnDataGridDTO { Id = 215453 });
+        client.QueryItems.Add(new SupplierReturnDataGridDTO { Id = 218749 });
+
+        var rows = await sut.GetBulkFulfillmentReturnsAsync(801, [2]);
+
+        Assert.Equal(new[] { 215453, 218749 }, rows.Select(row => row.Id));
+        Assert.DoesNotContain("AS ReturnIds", client.Queries[0]);
+        Assert.Contains("bf.id = 801", client.Queries[0]);
+        Assert.Contains("215453", client.Queries[1]);
+        Assert.Contains("218749", client.Queries[1]);
+        Assert.Contains("t.subsidiary IN", client.Queries[1]);
+    }
+
+    [Fact]
     public async Task Read_only_details_resolve_suitesql_ids_and_enforce_subsidiary_scope()
     {
         var (sut, client) = Create();
