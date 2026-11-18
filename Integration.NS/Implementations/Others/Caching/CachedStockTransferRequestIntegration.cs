@@ -17,16 +17,24 @@ internal class CachedStockTransferRequestIntegration(
     public const string EntityName = "StockTransferRequest";
 
     public Task<(IEnumerable<StockTransferRequestDataGridDTO> Data, int Count)> GetTransferOrderList(DataGridIntent intent)
-        => cache.GetOrAddAsync(EntityName, nameof(GetTransferOrderList), intent,
-            () => inner.GetTransferOrderList(intent));
+        => ReadAsync(nameof(GetTransferOrderList), intent, inner.GetTransferOrderList);
 
     public Task<(IEnumerable<StockTransferRequestDataGridDTO> Data, int Count)> GetIntercompanyTransferOrderList(DataGridIntent intent)
-        => cache.GetOrAddAsync(EntityName, nameof(GetIntercompanyTransferOrderList), intent,
-            () => inner.GetIntercompanyTransferOrderList(intent));
+        => ReadAsync(nameof(GetIntercompanyTransferOrderList), intent, inner.GetIntercompanyTransferOrderList);
 
     public Task<(IEnumerable<StockTransferRequestDataGridDTO> Data, int Count)> GetReturnsList(DataGridIntent intent)
-        => cache.GetOrAddAsync(EntityName, nameof(GetReturnsList), intent,
-            () => inner.GetReturnsList(intent));
+        => ReadAsync(nameof(GetReturnsList), intent, inner.GetReturnsList);
+
+    private Task<T> ReadAsync<T>(string method, DataGridIntent intent, Func<DataGridIntent, Task<T>> factory)
+    {
+        var snapshot = intent.Snapshot();
+        return cache.ReadAsync(EntityName, method, snapshot, sharedCt =>
+        {
+            var readIntent = snapshot.Snapshot();
+            readIntent.CancellationToken = sharedCt;
+            return factory(readIntent);
+        }, intent.CancellationToken);
+    }
 
     public Task<(IEnumerable<TransferOrderStatus> data, int count)> GetTransferOrderStatuses(DataGridIntent intent)
         => inner.GetTransferOrderStatuses(intent);

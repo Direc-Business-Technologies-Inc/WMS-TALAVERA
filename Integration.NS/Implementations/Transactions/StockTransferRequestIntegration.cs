@@ -37,7 +37,8 @@ internal class StockTransferRequestIntegration(
         // predicates are selective (~1-2s), so we fetch the full base set
         // (known-small: 25 rows in prod), apply the 3VL-equivalent predicate in
         // memory, then sort+page here.
-        var baseRows = await FetchAllBaseRowsAsync(BuildIntercompanyBaseQuery(intent));
+        var baseRows = await FetchAllBaseRowsAsync(
+            WithPurchaseCategoryFilterMapping(BuildIntercompanyBaseQuery(intent), intent), intent.CancellationToken);
 
         var filtered = baseRows.Where(PassesPurchaseCategoryFilter).ToList();
         return SliceFilteredPage(filtered, intent);
@@ -83,7 +84,7 @@ internal class StockTransferRequestIntegration(
 
         if (intent.Sorts.Count == 0)
             intent.Sorts.Add(DataGridSortUtilities.Descending(nameof(StockTransferRequestDataGridNSDTO.ReferenceNumber)));
-        var query = builderFactory.Create()
+        var builder = builderFactory.Create()
                 .Select(
                     ("t.id", nameof(StockTransferRequestDataGridNSDTO.Id)),
                     ("TO_CHAR(t.trandate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(StockTransferRequestDataGridNSDTO.Date)),
@@ -114,9 +115,9 @@ internal class StockTransferRequestIntegration(
                 )
                 .WithFromOrToSubsidiaries(httpContextAccessor, "t")
                 .WithPropertyMap(nameof(StockTransferRequestDataGridNSDTO.Date), "t.trandate")
-                .WithDatagridIntent(intent)
-                .Build();
-        var response = await query.ExecuteWithPaging<StockTransferRequestDataGridNSDTO>(netsuiteService);
+                .WithDatagridIntent(intent);
+        var query = WithPurchaseCategoryFilterMapping(builder, intent).Build();
+        var response = await query.ExecuteWithPaging<StockTransferRequestDataGridNSDTO>(netsuiteService, intent.CancellationToken);
         return (response.items.Select(ConvertDataGridDTO), response.totalResults);
     }
 
@@ -128,7 +129,8 @@ internal class StockTransferRequestIntegration(
 
         // Same rationale as ICTO above: the purchase-category OR-group is a
         // ~45s full scan in NetSuite, the base predicates are ~1-2s.
-        var baseRows = await FetchAllBaseRowsAsync(BuildTransferOrderBaseQuery(intent));
+        var baseRows = await FetchAllBaseRowsAsync(
+            WithPurchaseCategoryFilterMapping(BuildTransferOrderBaseQuery(intent), intent), intent.CancellationToken);
 
         var filtered = baseRows.Where(PassesPurchaseCategoryFilter).ToList();
         return SliceFilteredPage(filtered, intent);
@@ -168,6 +170,22 @@ internal class StockTransferRequestIntegration(
                 .WithPropertyMap(nameof(StockTransferRequestDataGridNSDTO.Date), "t.trandate")
                 .WithDatagridIntent(intent);
 
+    // Resolve the display-name predicate on the small reference list instead of
+    // evaluating BUILTIN.DF for transaction candidates. Keep the original select
+    // and business rules, and leave unfiltered queries entirely unchanged.
+    private static SuiteQLQueryBuilder WithPurchaseCategoryFilterMapping(SuiteQLQueryBuilder builder, DataGridIntent intent)
+    {
+        static bool HasCategoryFilter(AppFilterDescriptor filter) =>
+            filter.Property == nameof(StockTransferRequestDataGridNSDTO.PurchaseCategory)
+            || filter.Filters.Any(HasCategoryFilter);
+
+        if (!intent.Filters.Any(HasCategoryFilter)) return builder;
+
+        return builder
+            .LeftJoin("CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST strpc", on: "strpc.id = t.custbody_dbti_purchase_category")
+            .WithPropertyMap(nameof(StockTransferRequestDataGridNSDTO.PurchaseCategory), "strpc.name");
+    }
+
     /// <summary>
     /// Fetches every row of the selective base set, one 1000-row page per
     /// NetSuite call, capped at 5,000 rows. The base set is known-small in prod
@@ -175,7 +193,7 @@ internal class StockTransferRequestIntegration(
     /// bypassed on purpose: NetSuite would page the UNFILTERED base set, but
     /// the grid must page the FILTERED set (see SliceFilteredPage).
     /// </summary>
-    private async Task<List<StockTransferRequestDataGridNSDTO>> FetchAllBaseRowsAsync(SuiteQLQueryBuilder baseBuilder)
+    private async Task<List<StockTransferRequestDataGridNSDTO>> FetchAllBaseRowsAsync(SuiteQLQueryBuilder baseBuilder, CancellationToken ct)
     {
         const int PageSize = 1000;
         const int MaxRows = 5000;
@@ -185,8 +203,9 @@ internal class StockTransferRequestIntegration(
 
         for (int offset = 0; offset < MaxRows; offset += PageSize)
         {
+            ct.ThrowIfCancellationRequested();
             var response = await netsuiteService.ExecuteSuiteQLQuery<StockTransferRequestDataGridNSDTO>(
-                query.Query, PageSize, offset);
+                query.Query, PageSize, offset, ct);
             all.AddRange(response.items);
             if (response.items.Count < PageSize) break;
         }

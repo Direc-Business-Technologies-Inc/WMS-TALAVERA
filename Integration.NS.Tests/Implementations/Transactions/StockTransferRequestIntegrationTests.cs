@@ -26,6 +26,96 @@ namespace Integration.NS.Tests.Implementations.Transactions;
 /// </summary>
 public class StockTransferRequestIntegrationTests
 {
+    [Theory]
+    [InlineData("TO")]
+    [InlineData("ICTO")]
+    [InlineData("Returns")]
+    public async Task Category_filter_uses_reference_name_and_preserves_compound_predicates(string list)
+    {
+        var (sut, client) = CreateCapturing();
+        var intent = new DataGridIntent { Take = 10 };
+        intent.Filters.Add(new AppFilterDescriptor
+        {
+            LogicalOperator = LogicalOperatorEnum.OR,
+            Filters =
+            [
+                new() { Property = "PurchaseCategory", ComparisonOperator = ComparisonOperatorEnum.Contains, Value = "non" },
+                new() { Property = "PurchaseCategory", ComparisonOperator = ComparisonOperatorEnum.Equals, Value = "Trade" }
+            ]
+        });
+        intent.Filters.Add(DataGridFilterUtilities.GreaterThanOrEqual("Date", new DateTime(2026, 11, 10)));
+
+        if (list == "TO") await sut.GetTransferOrderList(intent);
+        else if (list == "ICTO") await sut.GetIntercompanyTransferOrderList(intent);
+        else await sut.GetReturnsList(intent);
+
+        Assert.Contains("LEFT JOIN CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST strpc ON strpc.id = t.custbody_dbti_purchase_category", client.LastQuery);
+        Assert.Contains("(LOWER(strpc.name) LIKE LOWER('%non%') OR strpc.name = 'Trade')", client.LastQuery);
+        Assert.DoesNotContain("LOWER(BUILTIN.DF(t.custbody_dbti_purchase_category))", client.LastQuery);
+        Assert.Contains("t.trandate >= TO_DATE('2026-11-10T00:00:00'", client.LastQuery);
+        Assert.Contains("BUILTIN.DF(t.custbody_dbti_purchase_category)", client.LastQuery);
+    }
+
+    [Fact]
+    public async Task All_str_lists_forward_the_request_cancellation_token()
+    {
+        var (sut, client) = CreateCapturing();
+        using var cts = new CancellationTokenSource();
+        await sut.GetTransferOrderList(new DataGridIntent { Take = 10, CancellationToken = cts.Token });
+        Assert.Equal(cts.Token, client.LastCancellationToken);
+        await sut.GetIntercompanyTransferOrderList(new DataGridIntent { Take = 10, CancellationToken = cts.Token });
+        Assert.Equal(cts.Token, client.LastCancellationToken);
+        await sut.GetReturnsList(new DataGridIntent { Take = 10, CancellationToken = cts.Token });
+        Assert.Equal(cts.Token, client.LastCancellationToken);
+    }
+
+    [Theory]
+    [InlineData(ComparisonOperatorEnum.IsNull, "strpc.name IS NULL")]
+    [InlineData(ComparisonOperatorEnum.IsNotNull, "strpc.name IS NOT NULL")]
+    [InlineData(ComparisonOperatorEnum.NotEquals, "strpc.name != 'Trade'")]
+    [InlineData(ComparisonOperatorEnum.StartsWith, "LOWER(strpc.name) LIKE LOWER('Trade%')")]
+    [InlineData(ComparisonOperatorEnum.EndsWith, "LOWER(strpc.name) LIKE LOWER('%Trade')")]
+    public async Task Category_filter_preserves_existing_operator_translation(ComparisonOperatorEnum op, string predicate)
+    {
+        var (sut, client) = CreateCapturing();
+        var intent = new DataGridIntent { Take = 10 };
+        intent.Filters.Add(new AppFilterDescriptor
+        {
+            Property = "PurchaseCategory", ComparisonOperator = op, Value = "Trade"
+        });
+        await sut.GetTransferOrderList(intent);
+        Assert.Contains(predicate, client.LastQuery);
+    }
+
+    [Fact]
+    public async Task Unfiltered_queries_do_not_add_category_reference_join()
+    {
+        var (sut, client) = CreateCapturing();
+        await sut.GetTransferOrderList(new DataGridIntent { Take = 10 });
+        Assert.DoesNotContain("CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST", client.LastQuery);
+        await sut.GetIntercompanyTransferOrderList(new DataGridIntent { Take = 10 });
+        Assert.DoesNotContain("CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST", client.LastQuery);
+        await sut.GetReturnsList(new DataGridIntent { Take = 10 });
+        Assert.DoesNotContain("CUSTOMLIST_DBTI_PURCHASE_CATEGORY_LIST", client.LastQuery);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cancelled_base_fetch_stops_before_calling_netsuite(bool intercompany)
+    {
+        var (sut, client) = CreateCapturing();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var intent = new DataGridIntent { Take = 10, CancellationToken = cts.Token };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            if (intercompany) await sut.GetIntercompanyTransferOrderList(intent);
+            else await sut.GetTransferOrderList(intent);
+        });
+        Assert.Null(client.LastQuery);
+    }
+
     [Fact]
     public async Task Date_range_uses_native_trandate_on_all_three_str_lists()
     {
