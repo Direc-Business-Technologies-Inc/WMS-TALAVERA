@@ -185,6 +185,8 @@ public partial class ReceivingIntegration(
 
     public async Task<(IEnumerable<PurchaseOrderDataGridDTO>, int)> GetPurchaseOrdersListAsync(DataGridIntent intent)
     {
+        intent = intent.Snapshot();
+        var receivedDates = ExtractReturnsReceivedDates(intent);
         var includeCompletedReceived = intent.Filters.RemoveAll(filter => filter.Property == "IncludeCompletedReceived") > 0;
         if (intent.Sorts.Count == 0) intent.Sorts.Add(DataGridSortUtilities.Descending("ReferenceNumber"));
 
@@ -236,6 +238,7 @@ public partial class ReceivingIntegration(
             )
             .WithSubsidiaries(httpContext, "t");
 
+        ApplyReturnsReceivedDates(builder, receivedDates, "t.id");
         SuiteQLQuery query = builder.Build();
 
         return await QueryListWithOffsetClampAsync(intent, "Purchase orders list", async skipOverride =>
@@ -249,6 +252,8 @@ public partial class ReceivingIntegration(
 
     public async Task<(IEnumerable<TransferOrderDataGridDTO>, int count)> GetTransferOrderListAsync(DataGridIntent intent)
     {
+        intent = intent.Snapshot();
+        var receivedDates = ExtractReturnsReceivedDates(intent);
         var includeCompletedReceived = intent.Filters.RemoveAll(filter => filter.Property == "IncludeCompletedReceived") > 0;
 
         if (intent.Sorts.Count == 0) intent.Sorts.Add(DataGridSortUtilities.Descending("ReferenceNumber"));
@@ -309,14 +314,16 @@ public partial class ReceivingIntegration(
             {
                 [nameof(TransferOrderDataGridDTO.ForPrintingIRCount)] = "NVL(ircount.forprintingcount, 0)",
                 [nameof(TransferOrderDataGridDTO.PrintedIRCount)] = "NVL(ircount.printedcount, 0)"
-            }).ToDictionary())
-            .Build();
+            }).ToDictionary());
+
+        ApplyReturnsReceivedDates(query, receivedDates, "t.id");
+        var builtQuery = query.Build();
 
         return await QueryListWithOffsetClampAsync(intent, "Transfer orders list", async skipOverride =>
         {
-            if (skipOverride.HasValue) query.Offset = skipOverride.Value;
+            if (skipOverride.HasValue) builtQuery.Offset = skipOverride.Value;
 
-            var response = await query.ExecuteWithPaging<TransferOrderDataGridDTO>(netsuiteService, intent.CancellationToken);
+            var response = await builtQuery.ExecuteWithPaging<TransferOrderDataGridDTO>(netsuiteService, intent.CancellationToken);
             return response;
         });
     }
@@ -1329,14 +1336,6 @@ public partial class ReceivingIntegration(
         return (response.items, response.totalResults);
     }
 
-    public async Task<Application.DataTransferObjects.Transactions.PrintStatusCountsDTO> GetReceivingPrintStatusCounts(DataGridIntent intent, CancellationToken ct = default)
-    {
-        var query = CreateItemReceiptsQuery(intent)
-            .BuildPrintStatusCounts("t.id", "t.custbody_wms_print_count", "tcf.custbody_dbti_custom_approval_status");
-        var response = await query.ExecuteWithPaging<Application.DataTransferObjects.Transactions.PrintStatusCountsDTO>(netsuiteService, ct);
-        return response.items.Single();
-    }
-
     private SuiteQLQueryBuilder CreateItemReceiptsQuery(DataGridIntent intent)
     {
         intent = intent.Snapshot();
@@ -1389,7 +1388,7 @@ public partial class ReceivingIntegration(
                 ("TO_CHAR(t.trandate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(ItemReceiptDataGridDTO.Date)),
                 ("TO_CHAR(t.lastmodifieddate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(ItemReceiptDataGridDTO.DateLastModified)),
                 ("t.id", nameof(ItemReceiptDataGridDTO.Id)),
-                ("t.custbody_wms_print_count", nameof(ItemReceiptDataGridDTO.PrintCount)),
+                ("CASE WHEN NVL(t.custbody_wms_print_count, 0) >= 1 THEN 'Printed' ELSE 'For Printing' END", nameof(ItemReceiptDataGridDTO.PrintStatus)),
                 ("t.tranid", nameof(ItemReceiptDataGridDTO.ReferenceNumber)),
                 ("BUILTIN.DF(t.entity)", nameof(ItemReceiptDataGridDTO.Vendor)),
                 ("categ.name", nameof(ItemReceiptDataGridDTO.TransferCategory)),
@@ -1417,8 +1416,8 @@ public partial class ReceivingIntegration(
 
     private static List<AppFilterDescriptor> ExtractReturnsReceivedDates(DataGridIntent intent)
     {
-        var dates = intent.Filters.Where(filter => filter.Property == "ReturnsReceivedDate").ToList();
-        intent.Filters.RemoveAll(filter => filter.Property == "ReturnsReceivedDate");
+        var dates = intent.Filters.Where(filter => filter.Property is "ReturnsReceivedDate" or "ReceivedDate").ToList();
+        intent.Filters.RemoveAll(filter => filter.Property is "ReturnsReceivedDate" or "ReceivedDate");
         foreach (var date in dates) date.Property = "receivedir.trandate";
         return dates;
     }

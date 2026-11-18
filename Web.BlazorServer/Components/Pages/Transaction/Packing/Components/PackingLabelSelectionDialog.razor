@@ -31,7 +31,7 @@
                 <Template Context="fulfillment">@fulfillment.Date.ToString("MMM dd, yyyy")</Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="PackedItemFulfillmentVM" Title="Status" Width="110px">
-                <Template Context="fulfillment">@(fulfillment.PrintCount > 0 ? "Printed" : "For Printing")</Template>
+                <Template Context="fulfillment">@fulfillment.PrintStatus</Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="PackedItemFulfillmentVM" Title="Print" Width="90px">
                 <Template Context="fulfillment">

@@ -19,8 +19,6 @@ public partial class SupplierReturnsDataGrid
     DateTime? DateRangeStart;
     DateTime? DateRangeEnd;
     bool dateRangeApplied;
-    PrintStatusView PrintStatusView = default!;
-    bool initialCountRefreshRequested;
     bool BulkSubmissionBusy;
 
     QuickDataGrid<SupplierReturnDataGridVM> Grid { get; set; } = default!;
@@ -36,13 +34,6 @@ public partial class SupplierReturnsDataGrid
             DateRangeStart = hasDates ? range.Start : null;
             DateRangeEnd = hasDates ? range.End : null;
         }
-        if (initialCountRefreshRequested) return Task.CompletedTask;
-        initialCountRefreshRequested = true;
-        _ = InvokeAsync(async () =>
-        {
-            await Task.Yield();
-            await PrintStatusView.RefreshCountsAsync();
-        });
         return Task.CompletedTask;
     }
 
@@ -114,27 +105,19 @@ public partial class SupplierReturnsDataGrid
         VisibleRows = result.Data.ToList();
         return (VisibleRows, result.Item2);
     }
-    Task<int> PrintCountAsync(PrintStatus status) => PrintStatusFilter.CountAsync(status, async intent =>
-    {
-        if (dateRangeApplied)
-            PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
-        return await returnHandler.GetReturnsDataGridAsync(intent);
-    });
-
     async Task DateRangeChanged((DateTime Start, DateTime End) range)
     {
         dateRangeApplied = true;
         DateRangeStart = range.Start;
         DateRangeEnd = range.End;
         await Grid.ReloadFirstPage();
-        await PrintStatusView.RefreshCountsAsync();
     }
     async Task PrintStatusChanged(PrintStatus status)
     {
         SelectedPrintStatus = status;
         await Grid.ReloadFirstPage();
     }
-    Task RefreshPrintStatusAsync() => Task.WhenAll(Grid.Reload(), PrintStatusView.RefreshCountsAsync());
+    Task RefreshPrintStatusAsync() => Grid.Reload();
     async Task OnRowAction(SupplierReturnDataGridVM data)
     {
         if (RowAction.HasDelegate)

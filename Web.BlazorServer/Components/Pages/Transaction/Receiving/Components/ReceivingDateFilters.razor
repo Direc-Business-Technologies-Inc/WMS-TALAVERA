@@ -1,0 +1,80 @@
+<div class="date-toolbar">
+    <div class="date-summary">
+        <button type="button" class="date-toggle" aria-expanded="@expanded.ToString().ToLowerInvariant()" aria-controls="@panelId" @onclick="Toggle">
+            <RadzenIcon Icon="date_range" aria-hidden="true" />
+            Date filters
+            @if (ActiveCount > 0) { <span class="date-count">@ActiveCount</span> }
+            <RadzenIcon Icon="@(expanded ? "expand_less" : "expand_more")" aria-hidden="true" />
+        </button>
+        @if (OrderStart.HasValue) { <span class="date-chip">Order: @FormatRange(OrderStart, OrderEnd)</span> }
+        @if (ReceivedStart.HasValue) { <span class="date-chip">Received: @FormatRange(ReceivedStart, ReceivedEnd)</span> }
+        @if (ActiveCount == 0) { <span class="date-hint">All dates</span> }
+    </div>
+    @ToolbarActions
+</div>
+    @if (expanded)
+    {
+        <div id="@panelId" class="date-panel">
+            <div class="date-fields">
+            <div class="date-group">
+            <label for="@(panelId + "-order-from")">@OrderDateLabel</label>
+            <div class="date-inputs">
+                <RadzenDatePicker TValue="DateTime?" @bind-Value="draftOrderStart" InputAttributes="@(new Dictionary<string, object> { ["id"] = panelId + "-order-from", ["aria-label"] = $"{OrderDateLabel} from date" })" Placeholder="From date" DateFormat="MMM dd, yyyy" />
+                <span aria-hidden="true">–</span>
+                <RadzenDatePicker TValue="DateTime?" @bind-Value="draftOrderEnd" InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = $"{OrderDateLabel} to date" })" Placeholder="To date" DateFormat="MMM dd, yyyy" />
+            </div>
+            </div>
+            <div class="date-group">
+            <label for="@(panelId + "-received-from")">Received Date</label>
+            <div class="date-inputs">
+                <RadzenDatePicker TValue="DateTime?" @bind-Value="draftReceivedStart" InputAttributes="@(new Dictionary<string, object> { ["id"] = panelId + "-received-from", ["aria-label"] = "Received from date" })" Placeholder="From date" DateFormat="MMM dd, yyyy" />
+                <span aria-hidden="true">–</span>
+                <RadzenDatePicker TValue="DateTime?" @bind-Value="draftReceivedEnd" InputAttributes="@(new Dictionary<string, object> { ["aria-label"] = "Received to date" })" Placeholder="To date" DateFormat="MMM dd, yyyy" />
+            </div>
+            <small class="date-hint">Matches any linked Item Receipt transaction date.</small>
+            </div>
+            </div>
+            @if (!DraftValid) { <small role="alert">Enter both dates for each range, with the start on or before the end.</small> }
+            <div class="date-actions">
+                <RadzenButton Text="Clear all" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@Clear" />
+                <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => expanded = false)" />
+                <RadzenButton Text="Apply filters" Size="ButtonSize.Small" Disabled="@(!DraftValid)" Click="@ApplyAsync" />
+            </div>
+        </div>
+    }
+
+@code {
+    [Parameter] public RenderFragment? ToolbarActions { get; set; }
+    readonly string panelId = $"receiving-date-{Guid.NewGuid():N}";
+    int ActiveCount => (OrderStart.HasValue ? 1 : 0) + (ReceivedStart.HasValue ? 1 : 0);
+    [Parameter] public string OrderDateLabel { get; set; } = "Order Date";
+    [Parameter] public DateTime? OrderStart { get; set; }
+    [Parameter] public DateTime? OrderEnd { get; set; }
+    [Parameter] public DateTime? ReceivedStart { get; set; }
+    [Parameter] public DateTime? ReceivedEnd { get; set; }
+    [Parameter] public EventCallback<(DateTime? OrderStart, DateTime? OrderEnd, DateTime? ReceivedStart, DateTime? ReceivedEnd)> OnApply { get; set; }
+    bool expanded;
+    DateTime? draftOrderStart, draftOrderEnd, draftReceivedStart, draftReceivedEnd;
+    static string FormatRange(DateTime? start, DateTime? end) => $"{start:MMM d, yyyy} – {end:MMM d, yyyy}";
+    static bool ValidRange(DateTime? start, DateTime? end) =>
+        (!start.HasValue && !end.HasValue) || (start.HasValue && end.HasValue && start.Value.Date <= end.Value.Date);
+    bool DraftValid => ValidRange(draftOrderStart, draftOrderEnd) && ValidRange(draftReceivedStart, draftReceivedEnd);
+    void Toggle()
+    {
+        if (!expanded)
+        {
+            draftOrderStart = OrderStart;
+            draftOrderEnd = OrderEnd;
+            draftReceivedStart = ReceivedStart;
+            draftReceivedEnd = ReceivedEnd;
+        }
+        expanded = !expanded;
+    }
+    void Clear() => draftOrderStart = draftOrderEnd = draftReceivedStart = draftReceivedEnd = null;
+    async Task ApplyAsync()
+    {
+        if (!DraftValid) return;
+        expanded = false;
+        await OnApply.InvokeAsync((draftOrderStart?.Date, draftOrderEnd?.Date, draftReceivedStart?.Date, draftReceivedEnd?.Date));
+    }
+}

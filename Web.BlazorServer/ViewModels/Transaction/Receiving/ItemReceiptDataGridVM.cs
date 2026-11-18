@@ -7,7 +7,7 @@ public class ItemReceiptDataGridVM
     [QuickDataGridIgnore]
     public int Id { get; set; }
     [QuickDataGridIgnore]
-    public int? PrintCount { get; set; }
+    public string PrintStatus { get; set; } = "For Printing";
     [QuickDataGridIgnore]
     public int CreatedFromId { get; set; }
     [QuickDataGridTitle("Reference Number")]

@@ -5,16 +5,17 @@
 
 @inherits BaseComponent
 
-<PrintStatusView @ref="PrintStatusView" Value="@SelectedPrintStatus" ValueChanged="@PrintStatusChanged" CountsGetter="@PrintCountsAsync" LoadCountsOnInitialize="false" />
+<PrintStatusView Value="@SelectedPrintStatus" ValueChanged="@PrintStatusChanged" />
 <AppDataGrid DeferInitialLoad="true" PrepareIntent="@PrepareIntent" @ref="@TransferOrderDataGrid" Id="transfer_order_grid" TItem="TransferOrderDataGridVM" DataGetter="@LoadDataAsync" OnDataLoaded="@OnGridDataLoaded" @bind-GridSettings="@DataGridSettings" @bind-GridSettingsLoaded="@GridSettingsLoaded" AutoLoadGridSettings="false" ActionName="@ActionGetPurchaseOrders">
     <HeaderTemplate>
-        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Gap="8px">
-            <GridDateRange StartDate="@DateRangeStart" EndDate="@DateRangeEnd" OnApply="@DateRangeChanged" />
+        <ReceivingDateFilters OrderDateLabel="Transfer Order Date" OrderStart="@DateRangeStart" OrderEnd="@DateRangeEnd" ReceivedStart="@ReceivedDateStart" ReceivedEnd="@ReceivedDateEnd" OnApply="@DateFiltersChanged">
+            <ToolbarActions>
             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" AlignItems="AlignItems.Center" Gap="8px">
                 <RadzenButton Icon="settings" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@OpenTableSettings" />
                 <RadzenButton Icon="sync" Size="ButtonSize.Small" Click="@SyncAsync" />
             </RadzenStack>
-        </RadzenStack>
+            </ToolbarActions>
+        </ReceivingDateFilters>
     </HeaderTemplate>
     <GridColumns>
         <RadzenDataGridColumn TItem="TransferOrderDataGridVM"

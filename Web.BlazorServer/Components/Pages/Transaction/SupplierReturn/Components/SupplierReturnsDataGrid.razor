@@ -2,7 +2,7 @@
 @using Web.BlazorServer.ViewModels.Transaction.SupplierReturn
 @inherits BaseComponent 
 
-<PrintStatusView @ref="PrintStatusView" Value="@SelectedPrintStatus" ValueChanged="@PrintStatusChanged" CountGetter="@PrintCountAsync" LoadCountsOnInitialize="false" />
+<PrintStatusView Value="@SelectedPrintStatus" ValueChanged="@PrintStatusChanged" />
 <QuickDataGrid @ref="@Grid" DataGetter="@LoadDataAsync" OnDataLoaded="@OnGridDataLoaded" ActionName="@ActionGetReturnsToSupplier" Id="returns_to_supplier_datagrid" ActionWidth="55">
     <HeaderStart>
         <GridDateRange StartDate="@DateRangeStart" EndDate="@DateRangeEnd" OnApply="@DateRangeChanged" />

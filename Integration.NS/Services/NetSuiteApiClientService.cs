@@ -421,49 +421,33 @@ namespace Integration.NS.Services
         //    throw new Exception(errorBody?.DisplayString ?? $"Request failed with status code: {httpResponse.StatusCode}");
         //}
 
-        private sealed class PrintCountRow
-        {
-            public int? PrintCount { get; set; }
-        }
-
-        public async Task IncrementPrintCountAsync(string recordType, int recordId, CancellationToken ct = default)
+        public async Task MarkPrintedAsync(string recordType, int recordId, CancellationToken ct = default)
         {
             if (recordId <= 0) throw new ArgumentOutOfRangeException(nameof(recordId));
             if (recordType is not ("purchaseOrder" or "transferOrder" or "returnAuthorization" or "vendorReturnAuthorization" or "itemFulfillment" or "itemReceipt"))
                 throw new ArgumentException("Unsupported print record type", nameof(recordType));
 
-            var result = await ExecuteSuiteQLQuery<PrintCountRow>(
-                $"SELECT custbody_wms_print_count AS PrintCount FROM transaction WHERE id = {recordId}", ct: ct);
-            var current = result.items.SingleOrDefault()
-                ?? throw new InvalidOperationException($"NetSuite transaction {recordId} was not found.");
-            var next = checked(Math.Max(current.PrintCount ?? 0, 0) + 1);
             var url = $"{RecordApiRoot}/{recordType}/{recordId}";
-            await MakeRequest<object>(url, JsonSerializer.Serialize(new { custbody_wms_print_count = next }),
+            await MakeRequest<object>(url, JsonSerializer.Serialize(new { custbody_wms_print_count = 1 }),
                 HttpMethod.Patch, ct: ct);
             gridCache?.Invalidate(Integration.NS.Implementations.Others.Caching.CachedReceivingIntegration.EntityName);
             gridCache?.Invalidate(Integration.NS.Implementations.Others.Caching.CachedStockTransferRequestIntegration.EntityName);
             gridCache?.Invalidate(Integration.NS.Implementations.Others.Caching.CachedSupplierReturnIntegration.EntityName);
         }
 
-        public async Task IncrementTripTicketPrintCountAsync(int recordId, CancellationToken ct = default)
+        public async Task MarkTripTicketPrintedAsync(int recordId, CancellationToken ct = default)
         {
             if (recordId <= 0) throw new ArgumentOutOfRangeException(nameof(recordId));
-            var stage = "Read print count";
+            const string stage = "Update printed status";
             try
             {
-                var result = await ExecuteSuiteQLQuery<PrintCountRow>(
-                    $"SELECT custrecord_trt_print_count AS PrintCount FROM customrecord_dbti_trip_ticket WHERE id = {recordId}", ct: ct);
-                var current = result.items.SingleOrDefault()
-                    ?? throw new InvalidOperationException($"NetSuite Trip Ticket {recordId} was not found.");
-                var next = checked(Math.Max(current.PrintCount ?? 0, 0) + 1);
-                stage = "Update custom-record print count";
                 await MakeRequest<object>($"{RecordApiRoot}/customrecord_dbti_trip_ticket/{recordId}",
-                    JsonSerializer.Serialize(new { custrecord_trt_print_count = next }), HttpMethod.Patch, ct: ct);
+                    JsonSerializer.Serialize(new { custrecord_trt_print_count = 1 }), HttpMethod.Patch, ct: ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Trip Ticket {RecordId} print operation failed at {Stage}", recordId, stage);
+                logger.LogError(ex, "Trip Ticket {RecordId} printed-status update failed at {Stage}", recordId, stage);
                 throw;
             }
         }

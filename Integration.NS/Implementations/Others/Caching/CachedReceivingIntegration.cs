@@ -29,10 +29,6 @@ public class CachedReceivingIntegration(
     public Task<(IEnumerable<ItemReceiptDataGridDTO> data, int count)> GetItemReceiptsDatagrid(DataGridIntent intent)
         => ReadAsync(nameof(GetItemReceiptsDatagrid), intent, inner.GetItemReceiptsDatagrid, intent.CancellationToken);
 
-    public Task<Application.DataTransferObjects.Transactions.PrintStatusCountsDTO> GetReceivingPrintStatusCounts(DataGridIntent intent, CancellationToken ct = default)
-        => ReadAsync(nameof(GetReceivingPrintStatusCounts), intent,
-            snapshot => inner.GetReceivingPrintStatusCounts(snapshot, snapshot.CancellationToken), ct);
-
     private Task<T> ReadAsync<T>(string method, DataGridIntent intent, Func<DataGridIntent, Task<T>> factory, CancellationToken ct)
     {
         var snapshot = intent.Snapshot();

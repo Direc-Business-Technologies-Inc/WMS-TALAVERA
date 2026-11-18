@@ -165,7 +165,7 @@ public class PackingPendingFulfillmentFilterShapeTests
     }
 
     [Fact]
-    public async Task Packed_fulfillment_lookup_returns_count_and_source_id_for_per_fulfillment_printing()
+    public async Task Packed_fulfillment_lookup_returns_print_status_and_source_id_for_per_fulfillment_printing()
     {
         var sut = CreateReturns(out var client);
         var intent = Intent();
@@ -175,7 +175,7 @@ public class PackingPendingFulfillmentFilterShapeTests
         await sut.GetPackedItemFulfillments(intent);
 
         var query = Normalize(client.LastQuery);
-        Assert.Contains("t.custbody_wms_print_count AS PrintCount", query);
+        Assert.Contains("CASE WHEN NVL(t.custbody_wms_print_count, 0) >= 1 THEN 'Printed' ELSE 'For Printing' END AS PrintStatus", query);
         Assert.Contains("tcf.id AS CreatedFromId", query);
         Assert.Contains("t.custbody_dbti_print_label = 'T'", query);
         Assert.DoesNotContain("openpk", query);

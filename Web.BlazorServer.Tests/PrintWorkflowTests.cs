@@ -139,36 +139,49 @@ public class PrintWorkflowTests : TestContext
     }
 
     [Fact]
-    public async Task Failed_badge_refresh_marks_retained_totals_stale_and_successful_retry_clears_marker()
+    public async Task Print_status_tabs_render_without_totals_and_still_select_a_status()
     {
-        var fail = false;
-        var cut = RenderComponent<PrintStatusView>(p => p.Add(x => x.CountsGetter, _ => fail
-            ? Task.FromException<PrintStatusCountsDTO>(new InvalidOperationException("429 exhausted"))
-            : Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 8, Printed = 3 })));
-        fail = true;
-        await cut.InvokeAsync(cut.Instance.RefreshCountsAsync);
-        Assert.True(cut.Instance.CountsStale);
-        Assert.Contains("8", cut.Markup);
-        Assert.Contains("stale", cut.Find("[role=alert]").TextContent);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => cut.InvokeAsync(cut.Instance.RefreshCountsOrThrowAsync));
-        fail = false;
-        await cut.InvokeAsync(cut.Instance.RefreshCountsAsync);
-        Assert.False(cut.Instance.CountsStale);
-        Assert.Empty(cut.FindAll("[role=alert]"));
+        var selected = PrintStatus.ForPrinting;
+        var valueChanged = EventCallback.Factory.Create<PrintStatus>(this, status =>
+        {
+            selected = status;
+            return Task.CompletedTask;
+        });
+        var cut = RenderComponent<PrintStatusView>(p => p.Add(x => x.ValueChanged, valueChanged));
+
+        Assert.Contains("For Printing", cut.Find("button.for-printing").TextContent);
+        Assert.Contains("Printed", cut.Find("button.printed").TextContent);
+        Assert.Contains("All", cut.Find("button.all").TextContent);
+        Assert.Empty(cut.FindAll("strong"));
+        await cut.Find(".print-status-tab.printed").ClickAsync(new());
+        Assert.Equal(PrintStatus.Printed, selected);
     }
 
     [Theory]
     [InlineData("STR")]
     [InlineData("RETURNS")]
     [InlineData("VRA")]
-    public async Task Packing_status_selection_reloads_rows_without_requerying_global_badges(string source)
+    public async Task Packing_status_selection_reloads_rows_without_status_total_requests(string source)
     {
         var returns = Substitute.For<IReturnPackingHandler>();
         var str = Substitute.For<Web.BlazorServer.Handlers.Repositories.Transaction.Packing.STR.IStockTransferRequestPackingHandler>();
         var vra = Substitute.For<Web.BlazorServer.Handlers.Repositories.Transaction.Packing.VendorReturnAuthorization.IVendorReturnAuthorizationPackingHandler>();
-        var counts = 0;
-        returns.GetPackingPrintStatusCounts(Arg.Any<DataGridIntent>(), Arg.Any<CancellationToken>())
-            .Returns(_ => { counts++; return Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 4, Printed = 2 }); });
+        var rowIntents = new List<DataGridIntent>();
+        returns.GetReturnsList(Arg.Any<DataGridIntent>(), Arg.Any<int>(), true).Returns(call =>
+        {
+            rowIntents.Add(call.Arg<DataGridIntent>().Snapshot());
+            return Task.FromResult<(IEnumerable<Web.BlazorServer.ViewModels.Transaction.Packing.Returns.ReturnsPackingDataGridVM>, int)>(([], 0));
+        });
+        str.GetStockTransferRequestsList(Arg.Any<DataGridIntent>(), Arg.Any<int>(), true).Returns(call =>
+        {
+            rowIntents.Add(call.Arg<DataGridIntent>().Snapshot());
+            return Task.FromResult<(IEnumerable<Web.BlazorServer.ViewModels.Transaction.Packing.STR.StockTransferRequestPackingDataGridVM>, int)>(([], 0));
+        });
+        vra.GetVendorReturnAuthorizationsList(Arg.Any<DataGridIntent>(), Arg.Any<int>(), true).Returns(call =>
+        {
+            rowIntents.Add(call.Arg<DataGridIntent>().Snapshot());
+            return Task.FromResult<(IEnumerable<Web.BlazorServer.ViewModels.Transaction.Packing.VendorReturnAuthorization.VendorReturnAuthorizationPackingDataGridVM>, int)>(([], 0));
+        });
         Services.AddSingleton(returns);
         Services.AddSingleton(str);
         Services.AddSingleton(vra);
@@ -181,9 +194,9 @@ public class PrintWorkflowTests : TestContext
             "RETURNS" => RenderComponent<Web.BlazorServer.Components.Pages.Transaction.Packing.Returns.Component.ReturnsPackingDataGrid>(),
             _ => RenderComponent<Web.BlazorServer.Components.Pages.Transaction.Packing.VendorReturnAuthorization.Component.VendorReturnAuthorizationPackingDataGrid>()
         };
-        cut.WaitForAssertion(() => Assert.Equal(1, counts));
+        cut.WaitForAssertion(() => Assert.Single(rowIntents));
         await cut.Find(".print-status-tab.printed").ClickAsync(new());
-        Assert.Equal(1, counts);
+        cut.WaitForAssertion(() => Assert.Equal(2, rowIntents.Count));
     }
 
     [Fact]
@@ -209,34 +222,28 @@ public class PrintWorkflowTests : TestContext
     }
 
     [Fact]
-    public async Task Inventory_STR_sync_preserves_rows_on_failure_and_count_retry_requests_fresh_totals()
+    public async Task Inventory_STR_sync_preserves_rows_on_failure_and_sync_recovers()
     {
         Services.AddSingleton(Substitute.For<IGridSettingsService>());
         Services.AddSingleton(Substitute.For<Web.BlazorServer.Handlers.Repositories.Transaction.StockTransferRequest.IStockTransferRequestHandler>());
         Services.AddSingleton<IAppActionFactory>(new AppActionFactory(Substitute.For<IToastService>(), Substitute.For<IBusyService>()));
         var fail = false;
-        var countIntents = new List<DataGridIntent>();
+        var rowIntents = new List<DataGridIntent>();
         Task<(IEnumerable<InventorySTRRow>, int)> Rows(DataGridIntent intent)
         {
-            if (intent.Take == 1) countIntents.Add(intent.Snapshot());
+            rowIntents.Add(intent.Snapshot());
             return fail
                 ? Task.FromException<(IEnumerable<InventorySTRRow>, int)>(new InvalidOperationException("backend unavailable"))
                 : Task.FromResult<(IEnumerable<InventorySTRRow>, int)>(([new() { Id = 42, ReferenceNumber = "STR-42" }], 8));
         }
         var cut = RenderComponent<InventorySTRGrid>(p => p.Add(x => x.DataGetter, Rows));
-        cut.WaitForAssertion(() => Assert.Equal(2, countIntents.Count));
+        cut.WaitForAssertion(() => Assert.NotEmpty(rowIntents));
         var grid = cut.FindComponent<AppDataGrid<InventorySTRRow>>().Instance;
         fail = true;
         await cut.FindAll("button").Single(button => button.TextContent.Contains("sync")).ClickAsync(new());
         Assert.Equal(GridRefreshOutcome.Failed, grid.LastRefreshOutcome);
         Assert.Equal("STR-42", Assert.Single(grid.DGResult.Items).ReferenceNumber);
-        var badges = cut.FindComponent<PrintStatusView>();
-        Assert.True(badges.Instance.CountsStale);
         fail = false;
-        await badges.FindAll("button").Single(button => button.TextContent == "Retry counts").ClickAsync(new());
-        Assert.False(badges.Instance.CountsStale);
-        Assert.Equal(6, countIntents.Count);
-        Assert.All(countIntents, intent => Assert.Equal(GridReadPolicy.Fresh, intent.ReadPolicy));
         await cut.FindAll("button").Single(button => button.TextContent.Contains("sync")).ClickAsync(new());
         Assert.Equal(GridRefreshOutcome.Succeeded, grid.LastRefreshOutcome);
         Assert.Null(grid.RefreshError);
@@ -264,7 +271,7 @@ public class PrintWorkflowTests : TestContext
     [InlineData("STR", false)]
     [InlineData("RETURNS", false)]
     [InlineData("VRA", false)]
-    public async Task Packing_initialization_reads_saved_scope_once_before_loading_badges(string source, bool savedSettings)
+    public async Task Packing_initialization_reads_saved_scope_once_before_loading_rows(string source, bool savedSettings)
     {
         var returns = Substitute.For<IReturnPackingHandler>();
         var str = Substitute.For<Web.BlazorServer.Handlers.Repositories.Transaction.Packing.STR.IStockTransferRequestPackingHandler>();
@@ -293,10 +300,6 @@ public class PrintWorkflowTests : TestContext
             Rows(call.Arg<DataGridIntent>(), date => new Web.BlazorServer.ViewModels.Transaction.Packing.Returns.ReturnsPackingDataGridVM { Date = date }));
         vra.GetVendorReturnAuthorizationsList(Arg.Any<DataGridIntent>(), Arg.Any<int>(), true).Returns(call =>
             Rows(call.Arg<DataGridIntent>(), date => new Web.BlazorServer.ViewModels.Transaction.Packing.VendorReturnAuthorization.VendorReturnAuthorizationPackingDataGridVM { Date = date }));
-        var counts = 0;
-        var countIntents = new List<DataGridIntent>();
-        returns.GetPackingPrintStatusCounts(Arg.Any<DataGridIntent>(), Arg.Any<CancellationToken>())
-            .Returns(call => { counts++; countIntents.Add(call.Arg<DataGridIntent>().Snapshot()); return Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 4, Printed = 2 }); });
         Services.AddSingleton(returns);
         Services.AddSingleton(str);
         Services.AddSingleton(vra);
@@ -322,9 +325,8 @@ public class PrintWorkflowTests : TestContext
             } }
         }) : null);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(0, counts);
         release.SetResult();
-        cut.WaitForAssertion(() => Assert.Equal(1, counts));
+        cut.WaitForAssertion(() => Assert.Single(intents));
         var intent = Assert.Single(intents);
         Assert.Equal(savedSettings ? 25 : 10, intent.Take);
         Assert.Equal(savedSettings ? 50 : 0, intent.Skip);
@@ -343,7 +345,6 @@ public class PrintWorkflowTests : TestContext
         await cut.FindAll("button").Single(button => button.TextContent.Contains("sync")).ClickAsync(new());
         Assert.Equal(2, intents.Count);
         Assert.Equal(GridReadPolicy.Fresh, intents.Last().ReadPolicy);
-        Assert.Equal(2, counts);
         Assert.Equal(savedSettings ? 2 : 0, Page());
         Assert.DoesNotContain(intent.Filters, filter => filter.Property == "Date");
 
@@ -368,8 +369,6 @@ public class PrintWorkflowTests : TestContext
         Assert.Equal(3, intents.Count);
         Assert.DoesNotContain(intents.Last().Filters, filter => filter.Property == "Date");
         Assert.Equal(new DateTime(2026, 9, 1).AddDays(intents.Last().Skip), picker.Instance.StartDate);
-        Assert.Equal(2, counts);
-
         emptyRows = true;
         await cut.FindAll("button").Single(button => button.TextContent.Contains("sync")).ClickAsync(new());
         Assert.Null(picker.Instance.StartDate);
@@ -385,29 +384,21 @@ public class PrintWorkflowTests : TestContext
         var selectedStart = new DateTime(2026, 10, 1);
         var selectedEnd = new DateTime(2026, 10, 5);
         var beforeApply = intents.Count;
-        var beforeApplyCounts = counts;
         await picker.InvokeAsync(() => picker.FindComponents<Radzen.Blazor.RadzenDatePicker<DateTime?>>()[0].Instance.Change.InvokeAsync(selectedStart));
         await picker.InvokeAsync(() => picker.FindComponents<Radzen.Blazor.RadzenDatePicker<DateTime?>>()[1].Instance.Change.InvokeAsync(selectedEnd));
         Assert.Equal(beforeApply, intents.Count);
         await picker.FindAll("button").Single(button => button.TextContent == "Apply").ClickAsync(new());
         Assert.Equal(beforeApply + 1, intents.Count);
         Assert.Equal(0, Page());
-        cut.WaitForAssertion(() => Assert.Equal(beforeApplyCounts + 1, counts));
         var start = Assert.IsType<DateTime>(Assert.Single(intents.Last().Filters,
             filter => filter.Property == "Date" && filter.ComparisonOperator == ComparisonOperatorEnum.GreaterThanOrEqual).Value);
         var end = Assert.IsType<DateTime>(Assert.Single(intents.Last().Filters,
             filter => filter.Property == "Date" && filter.ComparisonOperator == ComparisonOperatorEnum.LessThan).Value);
         Assert.Equal(selectedStart, start);
         Assert.Equal(selectedEnd.AddDays(1), end);
-        var countDateFilters = Assert.Single(countIntents.Last().Filters, filter => filter.Property == "Date" && filter.ComparisonOperator == ComparisonOperatorEnum.GreaterThanOrEqual);
-        Assert.Equal(selectedStart, countDateFilters.Value);
-        countDateFilters = Assert.Single(countIntents.Last().Filters, filter => filter.Property == "Date" && filter.ComparisonOperator == ComparisonOperatorEnum.LessThan);
-        Assert.Equal(selectedEnd.AddDays(1), countDateFilters.Value);
-
         await cut.Find(".print-status-tab.printed").ClickAsync(new());
         await cut.FindAll("button").Single(button => button.TextContent.Contains("sync")).ClickAsync(new());
         Assert.Equal(2, intents.Last().Filters.Count(filter => filter.Property == "Date"));
-        Assert.Equal(beforeApplyCounts + 1, counts);
         // An empty filtered result must keep the operator's range visible.
         emptyRows = true;
         await cut.FindAll("button").Single(button => button.TextContent.Contains("sync")).ClickAsync(new());
@@ -419,7 +410,7 @@ public class PrintWorkflowTests : TestContext
     [InlineData("PO")]
     [InlineData("STR")]
     [InlineData("RETURNS")]
-    public async Task Receiving_initialization_reads_saved_scope_once_before_loading_badges(string source)
+    public async Task Receiving_initialization_reads_saved_scope_once_before_loading_rows(string source)
     {
         var handler = Substitute.For<IReceivingHandler>();
         var intents = new List<DataGridIntent>();
@@ -435,9 +426,6 @@ public class PrintWorkflowTests : TestContext
         handler.GetPurchaseOrderDataGridAsync(Arg.Any<DataGridIntent>()).Returns(call => Rows<PurchaseOrderDataGridVM>(call.Arg<DataGridIntent>()));
         handler.GetTransferOrderDataGridAsync(Arg.Any<DataGridIntent>()).Returns(call => Rows<TransferOrderDataGridVM>(call.Arg<DataGridIntent>()));
         handler.GetReturnsDataGridAsync(Arg.Any<DataGridIntent>()).Returns(call => Rows<ReturnsDataGridVM>(call.Arg<DataGridIntent>()));
-        var counts = 0;
-        handler.GetReceivingPrintStatusCounts(Arg.Any<DataGridIntent>(), Arg.Any<CancellationToken>())
-            .Returns(_ => { counts++; return Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 4, Printed = 2 }); });
         Services.AddSingleton(handler);
         Services.AddScoped<IGridSettingsService, GridSettingsService>();
         Services.AddSingleton<IAppActionFactory>(new AppActionFactory(Substitute.For<IToastService>(), Substitute.For<IBusyService>()));
@@ -470,9 +458,8 @@ public class PrintWorkflowTests : TestContext
                 _ => Error<ReturnsDataGridVM>()
             });
         }
-        Assert.Equal(0, counts);
         release.SetResult();
-        cut.WaitForAssertion(() => Assert.Equal(1, counts));
+        cut.WaitForAssertion(() => Assert.Single(intents));
         var intent = Assert.Single(intents);
         Assert.Equal(25, intent.Take);
         Assert.Equal(50, intent.Skip);
@@ -490,7 +477,6 @@ public class PrintWorkflowTests : TestContext
         Assert.Equal(GridReadPolicy.Fresh, intents.Last().ReadPolicy);
         Assert.Equal(0, intents.Last().Skip);
         Assert.Equal(0, Page());
-        Assert.Equal(2, counts);
     }
 
     [Theory]
@@ -520,16 +506,10 @@ public class PrintWorkflowTests : TestContext
         Services.AddScoped<IGridSettingsService, GridSettingsService>();
         Services.AddSingleton<IAppActionFactory>(new AppActionFactory(Substitute.For<IToastService>(), Substitute.For<IBusyService>()));
         var rowIntents = new List<DataGridIntent>();
-        var countIntents = new List<DataGridIntent>();
         var pageStart = new DateTime(2026, 10, 3);
         var empty = false;
         Task<(IEnumerable<T>, int)> Rows<T>(DataGridIntent intent, Func<DateTime, T> create)
         {
-            if (intent.Take == 1)
-            {
-                countIntents.Add(intent.Snapshot());
-                return Task.FromResult<(IEnumerable<T>, int)>((Array.Empty<T>(), 100));
-            }
             rowIntents.Add(intent.Snapshot());
             return Task.FromResult<(IEnumerable<T>, int)>(empty
                 ? (Array.Empty<T>(), 0)
@@ -538,11 +518,6 @@ public class PrintWorkflowTests : TestContext
         receiving.GetPurchaseOrderDataGridAsync(Arg.Any<DataGridIntent>()).Returns(call => Rows(call.Arg<DataGridIntent>(), date => new PurchaseOrderDataGridVM { Date = date }));
         receiving.GetTransferOrderDataGridAsync(Arg.Any<DataGridIntent>()).Returns(call => Rows(call.Arg<DataGridIntent>(), date => new TransferOrderDataGridVM { Date = date }));
         receiving.GetReturnsDataGridAsync(Arg.Any<DataGridIntent>()).Returns(call => Rows(call.Arg<DataGridIntent>(), date => new ReturnsDataGridVM { Date = date }));
-        receiving.GetReceivingPrintStatusCounts(Arg.Any<DataGridIntent>(), Arg.Any<CancellationToken>()).Returns(call =>
-        {
-            countIntents.Add(call.Arg<DataGridIntent>().Snapshot());
-            return Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 8, Printed = 2 });
-        });
         supplier.GetReturnsDataGridAsync(Arg.Any<DataGridIntent>()).Returns(call => Rows(call.Arg<DataGridIntent>(), date => new SupplierReturnRow { Date = date }));
         supplier.GetReturnStatuses(Arg.Any<DataGridIntent>()).Returns(Task.FromResult<(IEnumerable<Web.BlazorServer.ViewModels.Transaction.SupplierReturn.ReturnStatusVM>, int)>(([], 0)));
         trip.GetTTDataGridAsync(Arg.Any<DataGridIntent>(), Arg.Any<int>()).Returns(call => Rows(call.Arg<DataGridIntent>(), date => new TripTicketRow { TripDate = date }));
@@ -557,7 +532,7 @@ public class PrintWorkflowTests : TestContext
         };
         if (source == "RETURNS")
         {
-            cut.WaitForAssertion(() => Assert.NotEmpty(countIntents));
+            cut.WaitForAssertion(() => Assert.NotEmpty(rowIntents));
             Assert.Empty(cut.FindAll("#returns-date-panel"));
             var beforeOpen = rowIntents.Count;
             await cut.Find(".returns-date-toggle").ClickAsync(new());
@@ -578,41 +553,37 @@ public class PrintWorkflowTests : TestContext
                 var value = index % 2 == 0 ? receivedStart : receivedEnd;
                 await cut.InvokeAsync(() => dates[index].Instance.ValueChanged.InvokeAsync(value));
             }
-            countIntents.Clear();
             await cut.FindAll("button").Single(button => button.TextContent == "Apply filters").ClickAsync(new());
             Assert.Equal(beforeOpen + 1, rowIntents.Count);
-            Assert.Single(countIntents);
             Assert.Equal(0, rowIntents.Last().Skip);
             Assert.Empty(cut.FindAll("#returns-date-panel"));
             Assert.Equal(2, cut.FindAll(".returns-date-chip").Count);
-            foreach (var intent in countIntents.Append(rowIntents.Last()))
-            {
-                Assert.Contains(intent.Filters, filter => filter.Property == "ReturnsReceivedDate" && Equals(filter.Value, receivedStart));
-                Assert.Contains(intent.Filters, filter => filter.Property == "ReturnsReceivedDate" && Equals(filter.Value, receivedEnd.AddDays(1)));
-                Assert.Equal(2, intent.Filters.Count(filter => filter.Property is "Date" or "tcf.trandate"));
-            }
+            Assert.Contains(rowIntents.Last().Filters, filter => filter.Property == "ReturnsReceivedDate" && Equals(filter.Value, receivedStart));
+            Assert.Contains(rowIntents.Last().Filters, filter => filter.Property == "ReturnsReceivedDate" && Equals(filter.Value, receivedEnd.AddDays(1)));
+            Assert.Equal(2, rowIntents.Last().Filters.Count(filter => filter.Property is "Date" or "tcf.trandate"));
             await cut.Find(".returns-date-toggle").ClickAsync(new());
             var beforeClear = rowIntents.Count;
             await cut.FindAll("button").Single(button => button.TextContent == "Clear all").ClickAsync(new());
             Assert.Equal(beforeClear, rowIntents.Count);
-            countIntents.Clear();
             await cut.FindAll("button").Single(button => button.TextContent == "Apply filters").ClickAsync(new());
             Assert.Equal(beforeClear + 1, rowIntents.Count);
-            Assert.Single(countIntents);
             Assert.Empty(cut.FindAll(".returns-date-chip"));
-            Assert.All(countIntents.Append(rowIntents.Last()), intent =>
-                Assert.DoesNotContain(intent.Filters, filter => filter.Property is "ReturnsReceivedDate" or "Date" or "tcf.trandate"));
+            Assert.DoesNotContain(rowIntents.Last().Filters,
+                filter => filter.Property is "ReturnsReceivedDate" or "Date" or "tcf.trandate");
             return;
         }
+        cut.WaitForAssertion(() =>
+        {
+            Assert.NotEmpty(rowIntents);
+        });
         var picker = cut.FindComponent<GridDateRange>();
         cut.WaitForAssertion(() =>
         {
             Assert.Equal(pageStart, picker.Instance.StartDate);
             Assert.Equal(pageStart.AddDays(2), picker.Instance.EndDate);
-            Assert.NotEmpty(countIntents);
         });
         bool IsDate(AppFilterDescriptor filter) => filter.Property is "Date" or "TripDate" or "tcf.trandate";
-        Assert.All(rowIntents.Concat(countIntents), intent => Assert.DoesNotContain(intent.Filters, IsDate));
+        Assert.All(rowIntents, intent => Assert.DoesNotContain(intent.Filters, IsDate));
 
         Task Navigate<T>() where T : class => cut.InvokeAsync(() => cut.FindComponent<AppDataGrid<T>>().Instance.DataGrid!.GoToPage(1));
         Task Page() => source switch
@@ -654,15 +625,12 @@ public class PrintWorkflowTests : TestContext
         await picker.InvokeAsync(() => picker.FindComponents<Radzen.Blazor.RadzenDatePicker<DateTime?>>()[0].Instance.Change.InvokeAsync(start));
         await picker.InvokeAsync(() => picker.FindComponents<Radzen.Blazor.RadzenDatePicker<DateTime?>>()[1].Instance.Change.InvokeAsync(end));
         Assert.Equal(beforeEdit, rowIntents.Count);
-        countIntents.Clear();
         await picker.FindAll("button").Single(button => button.TextContent == "Apply").ClickAsync(new());
         Assert.True(rowIntents.Count > beforeEdit);
         Assert.Equal(0, rowIntents.Last().Skip);
         var property = source == "TT" ? "TripDate" : "Date";
         Assert.Contains(rowIntents.Last().Filters, filter => filter.Property == property && Equals(filter.Value, start) && filter.ComparisonOperator == ComparisonOperatorEnum.GreaterThanOrEqual);
         Assert.Contains(rowIntents.Last().Filters, filter => filter.Property == property && Equals(filter.Value, end.AddDays(1)) && filter.ComparisonOperator == ComparisonOperatorEnum.LessThan);
-        Assert.NotEmpty(countIntents);
-        Assert.All(countIntents, intent => Assert.Equal(2, intent.Filters.Count(IsDate)));
         await Page();
         empty = true;
         await Refresh();
@@ -750,7 +718,7 @@ public class PrintWorkflowTests : TestContext
     }
 
     [Fact]
-    public async Task Trip_ticket_click_updates_counter_and_refreshes_without_waiting_for_browser_print()
+    public async Task Trip_ticket_click_marks_printed_and_refreshes_without_waiting_for_browser_print()
     {
         var refreshed = 0;
         var cut = PrintLink(() => { refreshed++; return Task.CompletedTask; });
@@ -758,7 +726,7 @@ public class PrintWorkflowTests : TestContext
 
         await cut.Find(".print-link-action").ClickAsync(new());
 
-        await client.Received(1).IncrementTripTicketPrintCountAsync(42);
+        await client.Received(1).MarkTripTicketPrintedAsync(42);
         Assert.Equal(1, refreshed);
         Assert.Empty(notifications.Messages);
     }
@@ -772,14 +740,14 @@ public class PrintWorkflowTests : TestContext
         var message = Assert.Single(notifications.Messages);
         Assert.Equal(NotificationSeverity.Warning, message.Severity);
         Assert.Equal("Refresh needed", message.Summary);
-        Assert.Contains("Print count updated", message.Detail);
-        await client.Received(1).IncrementTripTicketPrintCountAsync(42);
+        Assert.Contains("Printed status updated", message.Detail);
+        await client.Received(1).MarkTripTicketPrintedAsync(42);
     }
 
     [Fact]
     public async Task Failed_write_does_not_refresh_or_claim_success()
     {
-        client.IncrementTripTicketPrintCountAsync(42).Returns(Task.FromException(new InvalidOperationException("NetSuite rejected write")));
+        client.MarkTripTicketPrintedAsync(42).Returns(Task.FromException(new InvalidOperationException("NetSuite rejected write")));
         var refreshed = 0;
         var cut = PrintLink(() => { refreshed++; return Task.CompletedTask; });
         await cut.Find(".print-link-action").ClickAsync(new());
@@ -793,12 +761,12 @@ public class PrintWorkflowTests : TestContext
     public async Task Busy_print_link_does_not_submit_a_second_update()
     {
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        client.IncrementTripTicketPrintCountAsync(42).Returns(pending.Task);
+        client.MarkTripTicketPrintedAsync(42).Returns(pending.Task);
         var cut = PrintLink();
         var firstClick = cut.Find(".print-link-action").ClickAsync(new());
         cut.WaitForAssertion(() => Assert.True(cut.Find("button").HasAttribute("disabled")));
         await cut.Find(".print-link-action").ClickAsync(new());
-        await client.Received(1).IncrementTripTicketPrintCountAsync(42);
+        await client.Received(1).MarkTripTicketPrintedAsync(42);
         pending.SetResult();
         await firstClick;
     }
@@ -812,7 +780,7 @@ public class PrintWorkflowTests : TestContext
         var refreshed = 0;
         var cut = PrintLink(() => { refreshed++; return Task.CompletedTask; }, recordType);
         await cut.Find(".print-link-action").ClickAsync(new());
-        await client.Received(1).IncrementPrintCountAsync(recordType, 42);
+        await client.Received(1).MarkPrintedAsync(recordType, 42);
         Assert.Equal(1, refreshed);
     }
 
@@ -919,63 +887,6 @@ public class PrintWorkflowTests : TestContext
             .Add(x => x.EndDate, new DateTime(2026, 11, 8)));
         Assert.True(cut.FindAll("button").Single(button => button.TextContent == "Apply").HasAttribute("disabled"));
         Assert.Equal(1, applied);
-    }
-
-    [Fact]
-    public async Task Badge_refresh_retains_previous_totals_with_an_updating_indicator()
-    {
-        var pending = new TaskCompletionSource<PrintStatusCountsDTO>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
-        var cut = RenderComponent<PrintStatusView>(p => p.Add(x => x.CountsGetter, _ =>
-            ++calls == 1 ? Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 8, Printed = 3 }) : pending.Task));
-        Task? refresh = null;
-        await cut.InvokeAsync(() => { refresh = cut.Instance.RefreshCountsAsync(); });
-
-        Assert.Contains("Updating counts", cut.Markup);
-        Assert.Equal(new[] { "8", "3" }, cut.FindAll("strong").Select(x => x.TextContent));
-        pending.SetResult(new PrintStatusCountsDTO { ForPrinting = 7, Printed = 4 });
-        await refresh!;
-        cut.WaitForAssertion(() => Assert.Equal(new[] { "7", "4" }, cut.FindAll("strong").Select(x => x.TextContent)));
-    }
-
-    [Fact]
-    public async Task Rapid_badge_refreshes_cancel_old_work_and_coalesce_to_the_latest_request()
-    {
-        var first = new TaskCompletionSource<PrintStatusCountsDTO>(TaskCreationOptions.RunContinuationsAsynchronously);
-        CancellationToken firstToken = default;
-        var calls = 0;
-        var cut = RenderComponent<PrintStatusView>(p => p.Add(x => x.CountsGetter, token =>
-        {
-            if (++calls == 1) { firstToken = token; return first.Task; }
-            return Task.FromResult(new PrintStatusCountsDTO { ForPrinting = 5, Printed = 6 });
-        }));
-        Task? refresh = null;
-        await cut.InvokeAsync(() =>
-        {
-            refresh = cut.Instance.RefreshCountsAsync();
-            _ = cut.Instance.RefreshCountsAsync();
-        });
-        Assert.True(firstToken.IsCancellationRequested);
-        first.SetResult(new PrintStatusCountsDTO { ForPrinting = 999, Printed = 999 });
-        await refresh!;
-
-        Assert.Equal(2, calls);
-        cut.WaitForAssertion(() => Assert.Equal(new[] { "5", "6" }, cut.FindAll("strong").Select(x => x.TextContent)));
-    }
-
-    [Fact]
-    public async Task Disposing_badges_cancels_inflight_work()
-    {
-        CancellationToken token = default;
-        var pending = new TaskCompletionSource<PrintStatusCountsDTO>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cut = RenderComponent<PrintStatusView>(p => p.Add(x => x.CountsGetter, ct =>
-        {
-            token = ct;
-            return pending.Task.WaitAsync(ct);
-        }));
-        cut.WaitForAssertion(() => Assert.True(token.CanBeCanceled));
-        await cut.InvokeAsync(() => cut.Instance.Dispose());
-        Assert.True(token.IsCancellationRequested);
     }
 
     [Fact]

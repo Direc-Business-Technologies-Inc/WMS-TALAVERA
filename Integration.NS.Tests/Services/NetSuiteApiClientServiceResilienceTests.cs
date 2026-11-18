@@ -72,38 +72,29 @@ public class NetSuiteApiClientServiceResilienceTests : IDisposable
         Assert.Single(_server.LogEntries);
     }
 
-    [Theory]
-    [InlineData("null", 1)]
-    [InlineData("\"0\"", 1)]
-    [InlineData("-2", 1)]
-    [InlineData("4", 5)]
-    public async Task Trip_ticket_print_click_reads_custom_field_and_accepts_successful_204_patch(string current, int expected)
+    [Fact]
+    public async Task Trip_ticket_print_click_marks_status_with_one_successful_204_patch()
     {
-        _server.Given(Request.Create().WithPath("/query/v1/suiteql").UsingPost())
-            .RespondWith(Response.Create().WithStatusCode(200)
-                .WithBody($"{{\"items\":[{{\"printcount\":{current}}}],\"totalResults\":1}}"));
         _server.Given(Request.Create().WithPath("/record/v1/customrecord_dbti_trip_ticket/42").UsingPatch())
             .RespondWith(Response.Create().WithStatusCode(204));
 
-        await _service.IncrementTripTicketPrintCountAsync(42);
+        await _service.MarkTripTicketPrintedAsync(42);
 
-        Assert.Equal(2, _server.LogEntries.Count());
-        var patch = Assert.Single(_server.LogEntries.Where(entry => entry.RequestMessage.Method == "PATCH"));
-        Assert.Equal($"{{\"custrecord_trt_print_count\":{expected}}}", patch.RequestMessage.Body);
+        Assert.Single(_server.LogEntries);
+        var patch = Assert.Single(_server.LogEntries, entry => entry.RequestMessage.Method == "PATCH");
+        Assert.Equal("{\"custrecord_trt_print_count\":1}", patch.RequestMessage.Body);
     }
 
     [Fact]
     public async Task Trip_ticket_rejected_patch_preserves_the_NetSuite_error()
     {
-        _server.Given(Request.Create().WithPath("/query/v1/suiteql").UsingPost())
-            .RespondWith(Response.Create().WithStatusCode(200).WithBody("{\"items\":[{\"printcount\":0}],\"totalResults\":1}"));
         _server.Given(Request.Create().WithPath("/record/v1/customrecord_dbti_trip_ticket/42").UsingPatch())
             .RespondWith(Response.Create().WithStatusCode(403).WithBody("{\"o:errorDetails\":[{\"detail\":\"Permission denied for print field\"}]}"));
 
-        var error = await Assert.ThrowsAsync<NetSuiteValidationException>(() => _service.IncrementTripTicketPrintCountAsync(42));
+        var error = await Assert.ThrowsAsync<NetSuiteValidationException>(() => _service.MarkTripTicketPrintedAsync(42));
 
         Assert.Contains("Permission denied", error.Message);
-        Assert.Equal(2, _server.LogEntries.Count());
+        Assert.Single(_server.LogEntries);
     }
 
     [Theory]
@@ -124,14 +115,12 @@ public class NetSuiteApiClientServiceResilienceTests : IDisposable
         };
         var cache = new GridResultCache(store, accessor, null);
         await cache.GetOrAddAsync(CachedSupplierReturnIntegration.EntityName, "Returns", null, () => Task.FromResult("old"));
-        _server.Given(Request.Create().WithPath("/query/v1/suiteql").UsingPost())
-            .RespondWith(Response.Create().WithStatusCode(200).WithBody("{\"items\":[{\"printcount\":0}],\"totalResults\":1}"));
         _server.Given(Request.Create().WithPath("/record/v1/vendorReturnAuthorization/42").UsingPatch())
             .RespondWith(Response.Create().WithStatusCode(success ? 204 : 403));
         var service = new NetSuiteApiClientService(accessor, null!, NullLogger<NetSuiteApiClientService>.Instance, store);
 
-        if (success) await service.IncrementPrintCountAsync("vendorReturnAuthorization", 42);
-        else await Assert.ThrowsAsync<NetSuiteValidationException>(() => service.IncrementPrintCountAsync("vendorReturnAuthorization", 42));
+        if (success) await service.MarkPrintedAsync("vendorReturnAuthorization", 42);
+        else await Assert.ThrowsAsync<NetSuiteValidationException>(() => service.MarkPrintedAsync("vendorReturnAuthorization", 42));
 
         var value = await cache.GetOrAddAsync(CachedSupplierReturnIntegration.EntityName, "Returns", null, () => Task.FromResult("fresh"));
         Assert.Equal(success ? "fresh" : "old", value);

@@ -4,7 +4,7 @@
 
 A request is one time the WMS asks NetSuite to do something. For example:
 
-- **Show me information:** load a list, open a record, or get the print counts.
+- **Show me information:** load a list, open a record, or look up a detail.
 - **Save a change:** create or update a transaction.
 - **Open a printout:** show a label or document in the browser.
 
@@ -15,58 +15,55 @@ cases; caching, retries, and large result lists can change them.
 
 | What you do | What the WMS usually asks NetSuite |
 |---|---|
-| Open a list screen | Get the rows. If the screen shows print totals, get those too. |
+| Open a list screen | Get the rows. The numeric print-status totals are no longer loaded. |
 | Open a row | Get the record information and its item lines. Usually two requests. |
 | Change pages or filters | Get the rows that match the new selection. |
 | Save or submit | Check the latest information if needed, then save the change. |
-| Print | Open the printout and update the record's print count. The update currently takes two WMS-to-NetSuite requests: read the old count, then save the new one. |
+| Print | Open the printout and mark the record as Printed with one WMS-to-NetSuite update. |
 
 Just moving to a screen does not always contact NetSuite. It does when that
 screen starts loading its list or other information.
 
-## Print totals and status buttons
+## Print status buttons
 
-The **For Printing** and **Printed** totals are shown together, but the WMS does
-not always get them together. Some screens use one request for both totals;
-older screens use one request for each total.
+The **For Printing**, **Printed**, and **All** buttons remain. They filter the
+rows using the existing printed marker, but the numeric totals beside the
+buttons have been removed. The WMS no longer sends extra requests to calculate
+or refresh those totals.
 
-| Screens | Requests to get both totals | When you click a status |
+| Screens | Separate print-status total requests on load | When you click a status |
 |---|---:|---|
-| Packing: all three tabs | 1 | Reloads the rows only |
-| Receiving: Purchase Orders, Transfer Orders, Returns | 1 | Reloads the rows and refreshes the totals: 2 requests |
-| Stock Transfer Request, Supplier Return, Trip Ticket | 2 | Reloads the rows and refreshes both totals: up to 3 requests |
+| Packing, Receiving, Stock Transfer Request, Supplier Return, Trip Ticket | 0 | Reloads the filtered rows |
 
-The older screens can send their two total requests at the same time. This can
-create a brief burst of requests.
-On a first screen load, add one more request for the rows: typically 2 total
-requests on the combined screens and 3 on the older screens.
+The grid can still make its normal request(s) to load rows and determine the
+grid's overall result count. Those are not print-status totals.
 
 ## Packing example
 
 Packing has **Stock Transfer Request**, **Returns**, and **Returns to
 Supplier** tabs.
 
-- **Open a Packing tab:** normally 2 requests: one for the list and one for the
-  print totals.
+- **Open a Packing tab:** loads the list; no separate print-status total request
+  is made.
 - **Click For Printing / Printed / All:** normally 1 request to reload the
-  rows. Packing does not refresh the totals just because you changed status.
-- **Apply a date range or click Sync:** normally 2 requests: rows and totals.
+  filtered rows; no totals are refreshed.
+- **Apply a date range or click Sync:** reloads the grid only.
 - **Open a row:** normally 2 requests: record information and item lines.
-- **Print one label from a row:** normally 4 WMS requests: read and update the
-  print count, then refresh the list and totals. The browser also opens the
+- **Print one label from a row:** normally 2 WMS requests: mark the record as
+  Printed, then refresh the list. The browser also opens the
   NetSuite printout directly.
 
 If you choose a label from a list of multiple labels, the WMS first loads that
-list. Printing from that picker normally makes 5 WMS requests: the same
-print-count update, then reloads the picker, main list, and totals.
+list. Printing from that picker normally makes 3 WMS requests: the same
+printed-status update, then reloads the picker and main list.
 
 ## What kinds of things does the WMS ask NetSuite for?
 
 - **Lists and lookups:** customers, items, locations, vendors, subsidiaries,
   inventory, and transaction lists.
 - **Record details:** headers and item lines when you open a transaction.
-- **Status totals:** the number of records that are waiting to be printed or
-  have already been printed.
+- **Print status:** identifies records as For Printing or Printed and filters
+  the grid. Numeric totals beside the status buttons are no longer shown.
 - **Saves and updates:** receiving, Packing fulfillments, stock transfers,
   supplier returns, trip tickets, inventory adjustments, and inventory counts.
 - **Printouts:** transfer orders, purchase orders, supplier returns, trip

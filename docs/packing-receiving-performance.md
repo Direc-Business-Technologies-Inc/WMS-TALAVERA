@@ -1,4 +1,11 @@
-# Packing and receiving tab-loading improvements
+# Historical Packing and receiving tab-loading improvements
+
+> **Current behavior:** Numeric Printed / For Printing tab totals and their
+> NetSuite aggregate requests have since been removed. The tabs and their row
+> filters remain, and the existing printed marker is still used to classify
+> rows. This document records the earlier totals implementation and its
+> performance investigation; use the NetSuite request guides for current
+> request behavior.
 
 ## Purpose
 

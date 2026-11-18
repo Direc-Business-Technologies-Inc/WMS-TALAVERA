@@ -19,7 +19,7 @@
 
     protected override void OnParametersSet()
     {
-        // Unrelated parent renders (e.g. badge refresh) must not discard edits.
+        // Unrelated parent renders must not discard edits.
         if (!Initialized || PreviousStartDate != StartDate || PreviousEndDate != EndDate)
         {
             DraftStartDate = StartDate;

@@ -27,42 +27,21 @@ public partial class PurchaseOrderGrid
     DateTime? DateRangeStart;
     DateTime? DateRangeEnd;
     bool dateRangeApplied;
-    PrintStatusView PrintStatusView = default!;
-    bool initialGridLoadSucceeded;
-    bool initialCountRefreshRequested;
-
+    DateTime? ReceivedDateStart;
+    DateTime? ReceivedDateEnd;
     Task OnGridDataLoaded()
     {
-        if (!dateRangeApplied)
-        {
-            var hasDates = PrintStatusFilter.TryGetDateRange(PurchaseOrderDataGrid.DGResult.Items, row => row.Date, out var range);
-            DateRangeStart = hasDates ? range.Start : null;
-            DateRangeEnd = hasDates ? range.End : null;
-        }
-        if (!initialGridLoadSucceeded || initialCountRefreshRequested) return Task.CompletedTask;
-        initialCountRefreshRequested = true;
-        _ = InvokeAsync(async () => { await Task.Yield(); await PrintStatusView.RefreshCountsAsync(); });
         return Task.CompletedTask;
     }
 
-    async Task<Application.DataTransferObjects.Transactions.PrintStatusCountsDTO> PrintCountsAsync(CancellationToken ct)
+    async Task DateFiltersChanged((DateTime? OrderStart, DateTime? OrderEnd, DateTime? ReceivedStart, DateTime? ReceivedEnd) range)
     {
-        var intent = new DataGridIntent { Skip = 0, Take = 1, ReadPolicy = GridReadPolicy.Fresh, CancellationToken = ct };
-        ReceivingReceiptPrintStatusFilter.ApplyToReceipts(intent, PrintStatus.All, "PO");
-        intent.Filters.Add(DataGridFilterUtilities.Equal("IncludeCompletedReceived", true));
-        if (dateRangeApplied)
-            PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd, "tcf.trandate");
-        ApplyStatusCountFilter(intent);
-        return await ReceivingHandler.GetReceivingPrintStatusCounts(intent, ct);
-    }
-
-    async Task DateRangeChanged((DateTime Start, DateTime End) range)
-    {
-        dateRangeApplied = true;
-        DateRangeStart = range.Start;
-        DateRangeEnd = range.End;
+        DateRangeStart = range.OrderStart;
+        DateRangeEnd = range.OrderEnd;
+        dateRangeApplied = DateRangeStart.HasValue;
+        ReceivedDateStart = range.ReceivedStart;
+        ReceivedDateEnd = range.ReceivedEnd;
         await ReloadFirstPageAsync();
-        await PrintStatusView.RefreshCountsAsync();
     }
 
     async Task ReloadFirstPageAsync()
@@ -73,8 +52,8 @@ public partial class PurchaseOrderGrid
             await PurchaseOrderDataGrid.DataGrid.GoToPage(0);
     }
 
-    Task RefreshPrintStatusAsync() => Task.WhenAll(PurchaseOrderDataGrid.RefreshFirstPageOrThrowAsync(), PrintStatusView.RefreshCountsOrThrowAsync());
-    Task SyncAsync() => Task.WhenAll(PurchaseOrderDataGrid.ReloadFirstPageAsync(), PrintStatusView.RefreshCountsAsync());
+    Task RefreshPrintStatusAsync() => PurchaseOrderDataGrid.RefreshFirstPageOrThrowAsync();
+    Task SyncAsync() => PurchaseOrderDataGrid.ReloadFirstPageAsync();
 
     async Task PrintStatusChanged(PrintStatus status)
     {
@@ -110,6 +89,7 @@ public partial class PurchaseOrderGrid
         intent.Filters.Add(DataGridFilterUtilities.Equal("IncludeCompletedReceived", true));
         if (dateRangeApplied)
             PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
+        PrintStatusFilter.ApplyDateRange(intent, ReceivedDateStart, ReceivedDateEnd, "ReceivedDate");
     }
 
     async Task<DataGridResultVM<PurchaseOrderDataGridVM>> LoadDataAsync(DataGridIntent intent)
@@ -139,7 +119,6 @@ public partial class PurchaseOrderGrid
             throw new Exception("Invalid source for receiving grid");
         }, AppActionOptionPresets.Loading(ActionGetPurchaseOrders));
 
-        initialGridLoadSucceeded = action.IsSuccess;
         AppBusyService.SetBusy(ActionGetPurchaseOrders, false);
         action.ThrowIfUnsuccessful();
         return DataGridResultVM<PurchaseOrderDataGridVM>.New(action.Result.Data ?? [], action.Result.Count);
@@ -157,7 +136,6 @@ public partial class PurchaseOrderGrid
         if (StatusFilter is null)
         {
             await PurchaseOrderDataGrid.DataGrid.Reload();
-            await PrintStatusView.RefreshCountsAsync();
             return;
         }
 
@@ -166,13 +144,6 @@ public partial class PurchaseOrderGrid
         column.SetLogicalFilterOperator(LogicalFilterOperator.And);
 
         await PurchaseOrderDataGrid.DataGrid.Reload();
-        await PrintStatusView.RefreshCountsAsync();
-    }
-
-    void ApplyStatusCountFilter(DataGridIntent intent)
-    {
-        if (StatusFilter is not null)
-            intent.Filters.Add(DataGridFilterUtilities.Equal(nameof(PurchaseOrderDataGridVM.Status), StatusFilter.Name));
     }
 
     void ViewPurchaseOrder(PurchaseOrderDataGridVM purchaseOrder) => NavManager.NavigateTo($"/transactions/purchasing/receiving/purchase-order/view?ref={purchaseOrder.ReferenceNumber}", true);

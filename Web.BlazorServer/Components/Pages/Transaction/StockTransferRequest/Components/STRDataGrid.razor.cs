@@ -41,10 +41,6 @@ partial class STRDataGrid
     DateTime? DateRangeStart;
     DateTime? DateRangeEnd;
     bool dateRangeApplied;
-    PrintStatusView PrintStatusView = default!;
-    bool InitialGridLoadSucceeded;
-    bool InitialCountsRequested;
-
     Task OnGridDataLoaded()
     {
         if (!dateRangeApplied)
@@ -53,34 +49,8 @@ partial class STRDataGrid
             DateRangeStart = hasDates ? range.Start : null;
             DateRangeEnd = hasDates ? range.End : null;
         }
-        if (!InitialGridLoadSucceeded || InitialCountsRequested) return Task.CompletedTask;
-
-        InitialCountsRequested = true;
-        // The grid has its result and has requested a render. Start the independent
-        // counts on the next UI turn so they cannot hold up the first grid load.
-        _ = InvokeAsync(async () =>
-        {
-            await Task.Yield();
-            await PrintStatusView.RefreshCountsAsync();
-        });
         return Task.CompletedTask;
     }
-
-    Task<int> PrintCountAsync(PrintStatus status) => PrintStatusFilter.CountAsync<StockTransferRequestDataGridVM>(status, async intent =>
-    {
-        intent.ReadPolicy = GridReadPolicy.Fresh;
-        if (dateRangeApplied)
-            PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
-        if (StatusFilter is not null)
-            intent.Filters.Add(DataGridFilterUtilities.Equal("StatusId", StatusFilter.Id));
-        var started = Stopwatch.GetTimestamp();
-        try { return await DataGetter(intent); }
-        finally
-        {
-            Logger.LogInformation("STR grid {Grid} count {Status} completed in {ElapsedMs} ms",
-                TableId, status, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        }
-    });
 
     async Task DateRangeChanged((DateTime Start, DateTime End) range)
     {
@@ -91,7 +61,6 @@ partial class STRDataGrid
             await DataGrid.DataGrid.Reload();
         else
             await DataGrid.DataGrid.GoToPage(0);
-        await PrintStatusView.RefreshCountsAsync();
     }
 
     async Task PrintStatusChanged(PrintStatus status)
@@ -105,10 +74,10 @@ partial class STRDataGrid
 
     async Task RefreshPrintStatusAsync()
     {
-        await Task.WhenAll(DataGrid.RefreshOrThrowAsync(), PrintStatusView.RefreshCountsOrThrowAsync());
+        await DataGrid.RefreshOrThrowAsync();
     }
 
-    Task SyncAsync() => Task.WhenAll(DataGrid.ReloadDataAsync(), PrintStatusView.RefreshCountsAsync());
+    Task SyncAsync() => DataGrid.ReloadDataAsync();
 
     [Parameter] public string ActionName { get; set; } = "str_datagrid";
     readonly string ActionGetTranferOrderStatuses = "Get Transfer Order Status";
@@ -136,7 +105,6 @@ partial class STRDataGrid
 
         StatusFilter = statusFilter;
         await DataGrid.DataGrid.Reload();
-        await PrintStatusView.RefreshCountsAsync();
     }
 
     void PrepareIntent(DataGridIntent intent)
@@ -179,7 +147,6 @@ partial class STRDataGrid
 
         AppBusyService.SetBusy(ActionName, false);
         action.ThrowIfUnsuccessful();
-        if (action.IsSuccess) InitialGridLoadSucceeded = true;
         return DataGridResultVM<StockTransferRequestDataGridVM>.New(action.Result.data ?? [], action.Result.count);
     }
 
@@ -220,7 +187,6 @@ partial class STRDataGrid
         if (StatusFilter is null)
         {
             await DataGrid.DataGrid.Reload();
-            await PrintStatusView.RefreshCountsAsync();
             return;
         }
 
@@ -229,6 +195,5 @@ partial class STRDataGrid
         column.SetLogicalFilterOperator(LogicalFilterOperator.And);
 
         await DataGrid.DataGrid.Reload();
-        await PrintStatusView.RefreshCountsAsync();
     }
 }

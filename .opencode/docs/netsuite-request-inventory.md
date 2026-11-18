@@ -80,34 +80,31 @@ aggregate count is not retained as a completed cache entry.
 |---|---|
 | Select **For Printing / Printed / All** | Reloads the filtered grid: normally one SuiteQL request on a cache miss. The Packing tabs explicitly set `RefreshCountsOnSelect=false`, so selecting a print-status tab does **not** also reload the aggregate counts. |
 | Change page, sort, or grid filters | A new grid intent may trigger a SuiteQL read. Ordinarily one per page; a non-page-aligned offset can cause two sequential reads. An identical cached intent can avoid the call. |
-| Apply a date range | The grid list and print-status counts refresh concurrently: normally two SuiteQL requests on cold misses. |
-| Click Sync | Reloads the grid and refreshes the counts concurrently: normally two SuiteQL requests, subject to the grid cache. |
+| Apply a date range | Reloads the grid using the selected date range. No print-status total request is sent. |
+| Click Sync | Reloads the grid only, subject to the grid cache. |
 | Open a transaction row | One header SuiteQL query, then one line-grid SuiteQL query after the header loads: normally two requests. |
 | Open a multi-label print selector | One SuiteQL query for the transaction's matching item fulfillments per 1,000-row page. The dialog uses `Take=1000` and loops for larger results. |
-| Print a single fulfillment from its row | The browser opens the direct NetSuite printout. Separately, the WMS reads the current print count with SuiteQL and PATCHes the new count, then refreshes the parent grid and aggregate counts: **4 backend NetSuite calls** on misses, plus the direct browser print request. |
-| Print a fulfillment inside the selector | The same direct printout and two-call print-counter update, followed by a selector-list reload and parent grid + count refresh: normally **5 backend NetSuite calls** on misses, plus the direct browser print request. |
+| Print a single fulfillment from its row | The browser opens the direct NetSuite printout. Separately, the WMS PATCHes the printed marker once and refreshes the parent grid: normally **2 backend NetSuite calls** on misses, plus the direct browser print request. |
+| Print a fulfillment inside the selector | The same direct printout and one-call printed-marker update, followed by a selector-list reload and parent-grid refresh: normally **3 backend NetSuite calls** on misses, plus the direct browser print request. |
 
-The two calls to update a transaction's print count are a SuiteQL read followed
-by a REST record PATCH; the update is not one atomic increment request.
-Selecting a status is intentionally cheaper than refreshing counts on every
-selection.
+Print actions no longer read or increment a numeric count. They PATCH the existing
+NetSuite field to `1` as an idempotent printed marker. The Printed / For Printing
+filters and their existing null/zero versus one-or-more conditions remain unchanged.
+The Printed / For Printing / All tabs remain, and still filter the grid using
+the existing NetSuite printed marker. The numeric totals beside the tabs and
+their refresh requests have been removed.
 
-### Print-status request cost across transaction screens
+### Print-status behavior across transaction screens
 
-The shared `PrintStatusView` has two count APIs. `CountsGetter` returns both
-totals together; legacy `CountGetter` is invoked once for each total.
-
-| Screens | Count requests per refresh | Status-tab click |
+| Screens | Initial print-status total requests | Status-tab click |
 |---|---:|---|
-| Packing (all 3 tabs) | 1 combined SuiteQL request | 1 grid request; `RefreshCountsOnSelect=false` |
-| Receiving: Purchase Orders, Transfer Orders, Returns | 1 combined SuiteQL request | 1 grid request + 1 count request |
-| Stock Transfer Request, Supplier Return, Trip Ticket | 2 separate count requests, one per status | 1 grid request + 2 count requests |
+| Packing (all 3 tabs) | 0 | Reloads the filtered grid |
+| Receiving: Purchase Orders, Transfer Orders, Returns | 0 | Reloads the filtered grid |
+| Stock Transfer Request, Supplier Return, Trip Ticket | 0 | Reloads the filtered grid |
 
-The legacy count calls are launched together, so they can create a two-request
-burst. On initial load, each screen loads its grid first, then refreshes the
-badges. The added badge query is therefore normally **one extra request** on
-the combined implementation screens and **two extra requests** on the legacy
-screens. Page-level caching and retries can alter actual HTTP attempts.
+The grid still loads its own rows and may use normal paging/count queries to
+show the grid's overall result count. Those are independent of the removed
+Printed / For Printing tab totals.
 
 ### Packing read/write operations
 
@@ -117,8 +114,7 @@ Each Packing tab has three distinct read shapes:
 - Selected transaction header.
 - Selected transaction item lines.
 
-There are also a shared item-fulfillment print-status aggregate query,
-item-fulfillment label-list reads, and a trip-ticket-exemption lookup used by
+There are also item-fulfillment label-list reads and a trip-ticket-exemption lookup used by
 the corresponding post commands. These are separate NetSuite requests; they
 are not additional calls made simply by navigating to the Packing route.
 
@@ -171,9 +167,9 @@ read, or dropdown is cached; verify the specific integration method.
 | Module | NetSuite reads | NetSuite writes |
 |---|---|---|
 | **Stock Transfer Request** | `GetIntercompanyTransferOrderList`, `GetReturnsList`, `GetTransferOrderList`, `GetStockTransferRequest`, `GetStockTransferRequestLines`, `GetTransferOrderStatuses`. | `CreateStockTransferRequest`, `UpdateStockTransferRequest`, `SubmitStockTransferRequestForApproval`. |
-| **Receiving** | `GetPurchaseOrdersListAsync`, `GetPurchaseOrderHeaderAsync`, `GetPurchaseOrderLinesAsync`, `GetTransferOrderListAsync`, `GetTransferOrderHeaderAsync`, `GetTransferOrderLinesAsync`, `GetReturnsListAsync`, `GetReturnsHeaderAsync`, `GetReturnsLinesAsync`, `GetItemReceiptsDatagrid`, `GetItemReceiptHeaderAsync`, `GetItemReceiptLinesAsync`, `GetItemReceiptItemFulfillmentLinesAsync`, `GetSTRItemFulfillments`, `GetItemFulfillmentLines`, `GetBarcodeData`, `GetReceivingPrintStatusCounts`, `GetPurchaseOrderStatuses`, `GetTransferOrderStatuses`. | `PostItemReceipt`. |
+| **Receiving** | `GetPurchaseOrdersListAsync`, `GetPurchaseOrderHeaderAsync`, `GetPurchaseOrderLinesAsync`, `GetTransferOrderListAsync`, `GetTransferOrderHeaderAsync`, `GetTransferOrderLinesAsync`, `GetReturnsListAsync`, `GetReturnsHeaderAsync`, `GetReturnsLinesAsync`, `GetItemReceiptsDatagrid`, `GetItemReceiptHeaderAsync`, `GetItemReceiptLinesAsync`, `GetItemReceiptItemFulfillmentLinesAsync`, `GetSTRItemFulfillments`, `GetItemFulfillmentLines`, `GetBarcodeData`, `GetPurchaseOrderStatuses`, `GetTransferOrderStatuses`. | `PostItemReceipt`. |
 | **Supplier Return** | `GetReturnsDataGridAsync`, `GetReturnAsync`, `GetReturnLinesAsync`, `GetReturnCategories`, `GetReturnStatuses`, `GetPurchaseOrdersListAsync`, `GetPurchaseCategoriesAsync`, `GetPurchaseSubcategoriesAsync`, `GetReturnFromPurchaseOrderAsync`, `GetReturnFromPurchaseOrderLinesAsync`, `GetBulkFulfillmentStatusesAsync`, `GetBulkFulfillmentReturnsAsync`; some create/approve operations also query approval eligibility, vendor, item, or source-document data. | `CreateSupplierReturn`, `CreateNewSupplierReturn`, `CreateSupplierReturnFromPurchaseOrder`, `UpdateSupplierReturn`, `SubmitSupplierReturnForApproval`, `ApproveSupplierReturnAsync`, `SubmitBulkFulfillmentAsync`. |
-| **Packing** | Three tab grids; selected headers and lines; aggregate print counts; item-fulfillment labels; trip-ticket exemption checks. | Transfer-order, return, and vendor-return-authorization item fulfillments; print-count updates. |
+| **Packing** | Three tab grids; selected headers and lines; item-fulfillment labels; trip-ticket exemption checks. | Transfer-order, return, and vendor-return-authorization item fulfillments; printed-marker updates. |
 | **Trip Ticket** | `GetTripTicketsAsync`, `GetTripTicketAsync`, `GetParentTripTicketAsync`, `GetParentTripTicketsAsync`, `GetItemfulfillments`, `GetTripTicketFulfillmentsAsync`, `GetTripTicketFulfillmentsBaseParentAsync`. | `SaveTripTicket`, `UpdateTripTicket`, `CancelTripTicket`, plus one Item Fulfillment PATCH per fulfillment when ship status changes. |
 | **Inventory Adjustment** | `GetInventoryAdjustmentAsync`, `GetInventoryAdjustmentLinesAsync`, `GetInventoryAdjustmentsAsync`, `GetReceiptsAdjustmentsAsync`, `GetIssuesAdjustmentsAsync`, `GetInventoryAdjustmentReasonsAsync`, `GetInventoryAdjustmentCategoriesAsync`. | `CreateInventoryAdjustment`. |
 | **Inventory Transfer Request** | `GetInventoryTransferRequestAsync`, `GetInventoryTransferRequestLinesAsync`, `GetInventoryTransferRequestsDataGridAsync`, `GetStatusTypesAsync`. | `CreateInventoryTransferRequest`, `UpdateInventoryTransferRequest`, `SubmitInventoryTransferRequestForApproval`. |
@@ -210,9 +206,10 @@ These are candidates, not assumed safe changes:
 2. **Detail header + lines:** opening a Packing row sends two sequential
    queries. A single combined/bundled read may reduce calls, but must preserve
    line paging and header behavior for empty documents.
-3. **Print counter:** printing requires a read then a PATCH. An atomic,
-   idempotent NetSuite-side increment operation could reduce this to one write
-   and avoid lost increments when two users print the same record concurrently.
+3. **Print marker:** a print click now makes one idempotent PATCH that sets the
+   existing field to `1`; it no longer reads or increments a numeric count.
+   Removing that field entirely would require a confirmed alternate NetSuite
+   status field and would change the status-filter source.
 4. **Read fan-out during forms:** measure supporting dropdown and validation
    reads separately from the transaction write. Cache stable reference data;
    do not cache volatile quantities or approval/transaction state without a
@@ -229,7 +226,7 @@ printout traffic, other clients, and actual concurrent occupancy.
 ## Main source locations
 
 - `Integration.NS/Services/NetSuiteApiClientService.cs` — HTTP client,
-  semaphore, retries, SuiteQL transport, record/RESTlet writes, print counters.
+  semaphore, retries, SuiteQL transport, record/RESTlet writes, printed markers.
 - `Integration.NS/Helpers/SuiteQLQueryExtensions.cs` — aligned and
   non-aligned paging behavior.
 - `Integration.NS/Implementations/Others/Caching/GridResultCache.cs` —
@@ -240,5 +237,5 @@ printout traffic, other clients, and actual concurrent occupancy.
 - `Web.BlazorServer/Components/Custom/PrintStatusView.razor` — status-click
   refresh behavior.
 - `Web.BlazorServer/Components/Shared/Abstraction/AppPrintLink.razor` and
-  `Web.BlazorServer/Components/Shared/Others/NetSuitePrint.cs` — print-count
+  `Web.BlazorServer/Components/Shared/Others/NetSuitePrint.cs` — printed-marker
   update and direct browser printout URLs.

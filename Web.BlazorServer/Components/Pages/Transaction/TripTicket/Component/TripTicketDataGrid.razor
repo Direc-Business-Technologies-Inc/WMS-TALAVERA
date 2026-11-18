@@ -2,7 +2,7 @@
 @using Web.BlazorServer.Components.Custom
 @inherits BaseComponent
 
-<PrintStatusView @ref="PrintStatusView" Value="@SelectedPrintStatus" ValueChanged="@PrintStatusChanged" CountGetter="@PrintCountAsync" LoadCountsOnInitialize="false" />
+<PrintStatusView Value="@SelectedPrintStatus" ValueChanged="@PrintStatusChanged" />
 <GridDateRange StartDate="@DateRangeStart" EndDate="@DateRangeEnd" OnApply="@DateRangeChanged" />
 <AppDataGrid @ref="@TTDataGrid" Id="trip_ticket_grid" TItem="TripTicketDataGridVM" DataGetter="@LoadDataAsync" OnDataLoaded="@OnGridDataLoaded" GridSettings="@TTDataGridSettings" @bind-GridSettingsLoaded="@GridSettingsLoaded" AutoLoadGridSettings="false" ActionName="@ActionGetTripTickets">
     <HeaderTemplate>

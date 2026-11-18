@@ -25,8 +25,6 @@ partial class ReturnsPackingDataGrid
     AppDataGrid<ReturnsPackingDataGridVM> DataGrid { get; set; } = default!;
     DataGridSettings DataGridSettings { get; set; } = new();
     PrintStatus SelectedPrintStatus = PrintStatus.ForPrinting;
-    PrintStatusView PrintStatusView = default!;
-    bool initialCountRefreshRequested;
     bool gridReadyToLoad;
     DateTime? DateRangeStart;
     DateTime? DateRangeEnd;
@@ -37,7 +35,7 @@ partial class ReturnsPackingDataGrid
         dateRangeApplied = true;
         DateRangeStart = range.Start;
         DateRangeEnd = range.End;
-        await Task.WhenAll(DataGrid.ReloadFirstPageAsync(), PrintStatusView.RefreshCountsAsync());
+        await DataGrid.ReloadFirstPageAsync();
     }
 
     Task OnGridDataLoaded()
@@ -48,30 +46,7 @@ partial class ReturnsPackingDataGrid
             DateRangeStart = hasDates ? range.Start : null;
             DateRangeEnd = hasDates ? range.End : null;
         }
-        if (initialCountRefreshRequested) return Task.CompletedTask;
-        initialCountRefreshRequested = true;
-        _ = InvokeAsync(async () => { await Task.Yield(); await PrintStatusView.RefreshCountsAsync(); });
         return Task.CompletedTask;
-    }
-    async Task<Application.DataTransferObjects.Transactions.PrintStatusCountsDTO> PrintCountsAsync(CancellationToken ct)
-    {
-        var started = Stopwatch.GetTimestamp();
-        var succeeded = false;
-        try
-        {
-            var intent = new DataGridIntent { Skip = 0, Take = 1 };
-            PackingFulfillmentPrintStatusFilter.ApplyToFulfillments(intent, PrintStatus.All, "RETURNS", CurrentUserService.NsSubsidiaryId);
-            if (dateRangeApplied)
-                PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
-            var count = await ReturnsHandler.GetPackingPrintStatusCounts(intent, ct);
-            succeeded = true;
-            return count;
-        }
-        finally
-        {
-            Logger.LogInformation("Packing grid {Grid} {Operation} status {PrintStatus} completed in {ElapsedMs} ms; success: {Succeeded}",
-                "Returns", "Counts", PrintStatus.All, Stopwatch.GetElapsedTime(started).TotalMilliseconds, succeeded);
-        }
     }
     async Task PrintStatusChanged(PrintStatus status)
     {
@@ -82,8 +57,8 @@ partial class ReturnsPackingDataGrid
             await DataGrid.DataGrid.GoToPage(0);
     }
 
-    Task RefreshPrintStatusAsync() => Task.WhenAll(DataGrid.RefreshOrThrowAsync(), PrintStatusView.RefreshCountsOrThrowAsync());
-    Task SyncAsync() => Task.WhenAll(DataGrid.ReloadDataAsync(), PrintStatusView.RefreshCountsAsync());
+    Task RefreshPrintStatusAsync() => DataGrid.RefreshOrThrowAsync();
+    Task SyncAsync() => DataGrid.ReloadDataAsync();
 
     string ActionGetReturns { get; } = EnumHelper.GetEnumDescription(AppActions.GetAllPackingReturns);
 

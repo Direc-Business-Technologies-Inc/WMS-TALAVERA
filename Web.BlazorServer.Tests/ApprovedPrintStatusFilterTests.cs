@@ -77,6 +77,28 @@ public class ApprovedPrintStatusFilterTests
     }
 
     [Theory]
+    [InlineData(PrintStatus.ForPrinting, "tt.custrecord_trt_print_count IS NULL", "tt.custrecord_trt_print_count <= 0")]
+    [InlineData(PrintStatus.Printed, "tt.custrecord_trt_print_count >= 1", null)]
+    [InlineData(PrintStatus.All, null, null)]
+    public void Trip_ticket_status_tabs_keep_the_existing_print_marker_conditions(
+        PrintStatus status, string? firstCondition, string? secondCondition)
+    {
+        var intent = new DataGridIntent();
+        TripTicketPrintStatusFilter.Apply(intent, status);
+        var query = new SuiteQLQueryBuilder()
+            .From("customrecord_dbti_trip_ticket tt")
+            .WithDatagridIntent(intent)
+            .Build().Query;
+
+        if (firstCondition is null)
+            Assert.DoesNotContain("custrecord_trt_print_count", query);
+        else
+            Assert.Contains(firstCondition, query);
+        if (secondCondition is not null)
+            Assert.Contains(secondCondition, query);
+    }
+
+    [Theory]
     [InlineData("Receiving", "PO", "('B', 'D', 'E')")]
     [InlineData("Receiving", "STR", "('E', 'F')")]
     [InlineData("Packing", "STR", "('B', 'D', 'E')")]
@@ -106,7 +128,7 @@ public class ApprovedPrintStatusFilterTests
     [InlineData("STR", false, "('E', 'F', 'G')")]
     [InlineData("STR", true, "('B', 'D', 'E', 'F', 'G')")]
     [InlineData("VRA", true, "('B', 'E', 'F', 'G')")]
-    public void Child_print_badges_include_all_source_statuses(string source, bool packing, string statuses)
+    public void Child_print_filters_include_all_source_statuses(string source, bool packing, string statuses)
     {
         var intent = new DataGridIntent();
         if (packing) PackingFulfillmentPrintStatusFilter.ApplyToFulfillments(intent, PrintStatus.All, source, 7);
@@ -129,22 +151,6 @@ public class ApprovedPrintStatusFilterTests
         Assert.DoesNotContain("custbody_dbti_custom_approval_status", Query(intent));
         ApplyParent(intent, kind, PrintStatus.All);
         Assert.DoesNotContain("custbody_dbti_custom_approval_status", Query(intent));
-    }
-
-    [Theory]
-    [InlineData(PrintStatus.ForPrinting)]
-    [InlineData(PrintStatus.Printed)]
-    public async Task Transaction_badges_use_the_same_approval_gate_as_rows(PrintStatus status)
-    {
-        string? countQuery = null;
-        await PrintStatusFilter.CountAsync<object>(status, intent =>
-        {
-            countQuery = Query(intent);
-            return Task.FromResult<(IEnumerable<object>, int)>(([], 0));
-        });
-        var rowIntent = new DataGridIntent();
-        PrintStatusFilter.Apply(rowIntent, status);
-        Assert.Equal(Query(rowIntent), countQuery);
     }
 
     private static void ApplyParent(DataGridIntent intent, string kind, PrintStatus status)

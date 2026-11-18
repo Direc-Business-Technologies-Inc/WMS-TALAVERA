@@ -9,7 +9,7 @@ namespace Application.DataTransferObjects.Transactions.Receiving;
 public class ItemReceiptDataGridDTO
 {
     public int Id { get; set;  }
-    public int? PrintCount { get; set; }
+    public string PrintStatus { get; set; } = "For Printing";
     public int CreatedFromId { get; set; }
     public DateTime Date { get; set; } 
     public DateTime DateLastModified { get; set; } 

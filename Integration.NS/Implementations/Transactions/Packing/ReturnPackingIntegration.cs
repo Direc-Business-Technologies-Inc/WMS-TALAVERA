@@ -258,28 +258,12 @@ internal class ReturnPackingIntegration(
         return (response.items, response.totalResults);
     }
 
-    public Task<Application.DataTransferObjects.Transactions.PrintStatusCountsDTO> GetPackingPrintStatusCounts(DataGridIntent intent, CancellationToken ct = default)
-    {
-        intent = intent.Snapshot();
-        return readCache is null ? ReadCountsAsync(intent, ct)
-            : readCache.ReadAsync("Packing", nameof(GetPackingPrintStatusCounts), intent,
-                sharedCt => ReadCountsAsync(intent.Snapshot(), sharedCt), ct, false);
-    }
-
-    private async Task<Application.DataTransferObjects.Transactions.PrintStatusCountsDTO> ReadCountsAsync(DataGridIntent intent, CancellationToken ct)
-    {
-        var query = CreatePackedItemFulfillmentsQuery(intent)
-            .BuildPrintStatusCounts("t.id", "t.custbody_wms_print_count", "tcf.custbody_dbti_custom_approval_status");
-        var response = await query.ExecuteWithPaging<Application.DataTransferObjects.Transactions.PrintStatusCountsDTO>(netsuiteService, ct);
-        return response.items.Single();
-    }
-
     private SuiteQLQueryBuilder CreatePackedItemFulfillmentsQuery(DataGridIntent intent)
     {
         return builderFactory.Create()
             .Select(
                 ("t.id", nameof(PackedItemFulfillmentDTO.Id)),
-                ("t.custbody_wms_print_count", nameof(PackedItemFulfillmentDTO.PrintCount)),
+                ("CASE WHEN NVL(t.custbody_wms_print_count, 0) >= 1 THEN 'Printed' ELSE 'For Printing' END", nameof(PackedItemFulfillmentDTO.PrintStatus)),
                 ("t.tranid", nameof(PackedItemFulfillmentDTO.ReferenceNumber)),
                 ("TO_CHAR(t.trandate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(PackedItemFulfillmentDTO.Date)),
                 ("TO_CHAR(t.LastModifiedDate, 'YYYY-MM-DD\"T\"HH24:MI:SS')", nameof(PackedItemFulfillmentDTO.DateLastModified)),

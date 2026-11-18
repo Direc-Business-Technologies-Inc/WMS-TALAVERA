@@ -1,0 +1,44 @@
+.date-toolbar, .date-summary, .date-inputs, .date-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.date-toolbar { justify-content: space-between; gap: 1rem; }
+.date-summary { flex-wrap: wrap; }
+.date-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--rz-base-300, #d8dbe2);
+    border-radius: 6px;
+    background: var(--rz-base-background-color, white);
+    color: var(--rz-text-color, #343844);
+    font: inherit;
+    cursor: pointer;
+}
+.date-toggle:hover { border-color: var(--rz-primary, #174dff); }
+.date-toggle:focus-visible { outline: 2px solid var(--rz-primary, #174dff); outline-offset: 2px; }
+.date-toggle ::deep .rzi { font-size: 20px; }
+.date-count, .date-chip {
+    border-radius: 12px;
+    background: var(--rz-primary-lighter, #e8eeff);
+    color: var(--rz-primary, #174dff);
+    padding: 0.2rem 0.55rem;
+    font-size: 0.8rem;
+}
+.date-hint { color: var(--rz-text-secondary-color, #687080); font-size: 0.8rem; }
+.date-panel { margin-top: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--rz-base-300, #d8dbe2); }
+.date-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+.date-group { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.date-group label { font-weight: 600; font-size: 0.875rem; }
+.date-inputs ::deep .rz-datepicker { flex: 1; min-width: 0; width: 100%; }
+.date-actions { justify-content: flex-end; margin-top: 1rem; }
+@media (max-width: 900px) {
+    .date-fields { grid-template-columns: 1fr; gap: 1rem; }
+}
+@media (max-width: 480px) {
+    .date-inputs { flex-direction: column; align-items: stretch; }
+    .date-inputs > span { display: none; }
+    .date-actions { flex-wrap: wrap; }
+}

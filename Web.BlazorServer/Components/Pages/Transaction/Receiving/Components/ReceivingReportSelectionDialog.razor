@@ -30,7 +30,7 @@
                 <Template Context="receipt">@receipt.Date.ToString("MMM dd, yyyy")</Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="ItemReceiptDataGridVM" Title="Status" Width="110px">
-                <Template Context="receipt">@(receipt.PrintCount > 0 ? "Printed" : "For Printing")</Template>
+                <Template Context="receipt">@receipt.PrintStatus</Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="ItemReceiptDataGridVM" Title="Print" Width="90px">
                 <Template Context="receipt">

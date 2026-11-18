@@ -10,7 +10,7 @@ namespace Application.DataTransferObjects.Transactions.Packing
     {
         public int Id { get; set; }
         public int CreatedFromId { get; set; }
-        public int? PrintCount { get; set; }
+        public string PrintStatus { get; set; } = "For Printing";
         public string ReferenceNumber { get; set; } = string.Empty;
         public DateTime Date { get; set; }
         public DateTime DateLastModified { get; set; }

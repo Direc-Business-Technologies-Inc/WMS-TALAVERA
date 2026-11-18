@@ -23,9 +23,6 @@ partial class TripTicketDataGrid
     DateTime? DateRangeEnd;
     bool dateRangeApplied;
     PrintStatus SelectedPrintStatus = PrintStatus.ForPrinting;
-    PrintStatusView PrintStatusView = default!;
-    bool loadCountsAfterGrid;
-    DataGridIntent CountBaseIntent = new();
 
     string ActionGetTripTickets { get; } = EnumHelper.GetEnumDescription(AppActions.GetAllTripTickets);
 
@@ -39,36 +36,6 @@ partial class TripTicketDataGrid
         }
         return Task.CompletedTask;
     }
-
-    Task<int> PrintCountAsync(PrintStatus status) => CountAsync(status);
-
-    async Task<int> CountAsync(PrintStatus status)
-    {
-        var intent = CloneIntent(CountBaseIntent);
-        intent.Skip = 0;
-        intent.Take = 1;
-        TripTicketPrintStatusFilter.Apply(intent, status);
-        var (_, count) = await TripTicketHandler.GetTTDataGridAsync(intent, CurrentUserService.NsSubsidiaryId);
-        return count;
-    }
-
-    static DataGridIntent CloneIntent(DataGridIntent intent) => new()
-    {
-        Skip = intent.Skip,
-        Take = intent.Take,
-        Sorts = [.. intent.Sorts.Select(sort => new AppSortDescriptor { Property = sort.Property, Direction = sort.Direction })],
-        Filters = [.. intent.Filters.Select(CloneFilter)]
-    };
-
-    static AppFilterDescriptor CloneFilter(AppFilterDescriptor filter) => new()
-    {
-        Property = filter.Property,
-        Value = filter.Value,
-        ComparisonOperator = filter.ComparisonOperator,
-        LogicalOperator = filter.LogicalOperator,
-        FilterValueType = filter.FilterValueType,
-        Filters = [.. filter.Filters.Select(CloneFilter)]
-    };
 
     async Task PrintStatusChanged(PrintStatus status)
     {
@@ -87,10 +54,9 @@ partial class TripTicketDataGrid
     async Task RefreshPrintStatusAsync()
     {
         await ReloadFirstPageAsync();
-        await PrintStatusView.RefreshCountsAsync();
     }
 
-    Task RefreshAfterPrintAsync() => Task.WhenAll(ReloadFirstPageAsync(), PrintStatusView.RefreshCountsAsync());
+    Task RefreshAfterPrintAsync() => ReloadFirstPageAsync();
 
     async Task DateRangeChanged((DateTime Start, DateTime End) range)
     {
@@ -109,11 +75,6 @@ partial class TripTicketDataGrid
             await LoadGridSettings();
             await InvokeAsync(StateHasChanged);
         }
-        if (loadCountsAfterGrid && PrintStatusView is not null)
-        {
-            loadCountsAfterGrid = false;
-            _ = InvokeAsync(PrintStatusView.RefreshCountsAsync);
-        }
     }
 
     async Task LoadGridSettings()
@@ -123,7 +84,6 @@ partial class TripTicketDataGrid
 
         await TTDataGrid.DataGrid.ReloadSettings();
         await TTDataGrid.DataGrid.Reload();
-        loadCountsAfterGrid = true;
     }
 
     async Task<DataGridResultVM<TripTicketDataGridVM>> LoadDataAsync(DataGridIntent intent)
@@ -149,7 +109,6 @@ partial class TripTicketDataGrid
 
             if (dateRangeApplied)
                 PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd, nameof(TripTicketDataGridVM.TripDate));
-            CountBaseIntent = CloneIntent(intent);
             TripTicketPrintStatusFilter.Apply(intent, SelectedPrintStatus);
             var result = await TripTicketHandler.GetTTDataGridAsync(intent, CurrentUserService.NsSubsidiaryId);
             return result;

@@ -53,14 +53,13 @@ public class TripTicketSubsidiaryScopeTests
     }
 
     [Fact]
-    public async Task Label_list_and_counts_ignore_other_allowed_destination_and_prepared_by_subsidiaries()
+    public async Task Label_list_ignores_other_allowed_destination_and_prepared_by_subsidiaries()
     {
-        var client = new CapturingNetSuiteClient { NextResult = new PrintStatusCountsDTO() };
+        var client = new CapturingNetSuiteClient();
         var integration = new ReturnPackingIntegration(client, Context(), null!, new SuiteQLQueryBuilderFactoryService());
         await integration.GetPackedItemFulfillments(new DataGridIntent { Take = 20 });
-        await integration.GetPackingPrintStatusCounts(new DataGridIntent { Take = 20 });
 
-        Assert.Equal(2, client.Queries.Count);
+        Assert.Single(client.Queries);
         Assert.All(client.Queries, query =>
         {
             Assert.Contains("t.subsidiary = 7", query);
