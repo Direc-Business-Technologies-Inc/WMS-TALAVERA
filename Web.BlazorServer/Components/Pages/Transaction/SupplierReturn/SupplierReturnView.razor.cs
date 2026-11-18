@@ -7,6 +7,7 @@ using Web.BlazorServer.Components.Shared.Others;
 using Web.BlazorServer.Handlers.Repositories.Transaction.SupplierReturn;
 using Web.BlazorServer.Helpers;
 using Web.BlazorServer.Services.Implementation;
+using Web.BlazorServer.Services.Repositories;
 using Web.BlazorServer.ViewModels.Transaction.SupplierReturn;
 
 namespace Web.BlazorServer.Components.Pages.Transaction.SupplierReturn;
@@ -16,6 +17,7 @@ public partial class SupplierReturnView
     [Inject] ISupplierReturnHandler returnHandler { get; set; } = default!;
     [Inject] AppAuthenticationService authService { get; set; } = default!;
     [Inject] IAuthorizationService authorizationService { get; set; } = default!;
+    [Inject] IBusyDialogService busyDialogService { get; set; } = default!;
     [SupplyParameterFromQuery] public string? Ref { get; set; } = null;
 
     readonly string ActionGetReturn = "Get Return to Supplier";
@@ -65,30 +67,43 @@ public partial class SupplierReturnView
 
     async Task SubmitForApproval()
     {
+        if (IsBusy) return;
         IsBusy = true;
         await InvokeAsync(StateHasChanged);
-
-        var action = await AppActionFactory.RunConfirmedAsync(async () =>
+        try
         {
-            await returnHandler.SubmitSupplierReturnForApproval(FormData);
-        }, "Submit Supplier Return for Approval");
+            var action = await AppActionFactory.RunConfirmedAsync(async () =>
+            {
+                busyDialogService.Show("Submit Supplier Return for Approval");
+                try
+                {
+                    await returnHandler.SubmitSupplierReturnForApproval(FormData);
+                }
+                finally
+                {
+                    busyDialogService.Hide();
+                }
+            }, "Submit Supplier Return for Approval");
 
-        action.OnSuccess(() =>
+            action.OnSuccess(() =>
+            {
+                NavManager.NavigateTo(NavManager.Uri, true);
+                return Task.CompletedTask;
+            });
+
+            action.OnFailure((ex) =>
+            {
+                if (ex is null) return Task.CompletedTask;
+
+                ToastService.Error($"{ex.Message} (TALAVERA.WMS v{Footer.WebVersion})");
+                return Task.CompletedTask;
+            });
+        }
+        finally
         {
-            NavManager.NavigateTo(NavManager.Uri, true);
-            return Task.CompletedTask;
-        });
-
-        action.OnFailure((ex) =>
-        {
-            if (ex is null) return Task.CompletedTask;
-
-            ToastService.Error($"{ex.Message} (TALAVERA.WMS v{Footer.WebVersion})");
-            return Task.CompletedTask;
-        });
-
-        IsBusy = false;
-        await InvokeAsync(StateHasChanged);
+            IsBusy = false;
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
     async Task Approve(SupplierReturnVM _)

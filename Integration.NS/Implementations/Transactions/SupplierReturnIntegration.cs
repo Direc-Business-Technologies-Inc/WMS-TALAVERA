@@ -168,7 +168,7 @@ public partial class SupplierReturnIntegration(
     public async Task<(IEnumerable<SupplierReturnDataGridDTO> Data, int Count)> GetReturnsDataGridAsync(DataGridIntent intent)
     {
         if (intent.Sorts.Count == 0)
-            intent.Sorts.Add(DataGridSortUtilities.Descending(nameof(SupplierReturnDataGridDTO.ReferenceNumber)));
+            intent.Sorts.Add(DataGridSortUtilities.Descending(nameof(SupplierReturnDataGridDTO.DateLastModified)));
         var query = builderFactory.Create()
                 .Select(
                     ("t.id", nameof(SupplierReturnDataGridDTO.Id)),
@@ -195,6 +195,7 @@ public partial class SupplierReturnIntegration(
                         DataGridFilterUtilities.In("t.custbody_dbti_purchase_subcategory", new string[] { "1", "2", "5" }))
                 )
                 .WithPropertyMap(nameof(SupplierReturnDataGridDTO.Date), "t.trandate")
+                .WithPropertyMap(nameof(SupplierReturnDataGridDTO.DateLastModified), "t.lastmodifieddate")
                 .WithDatagridIntent(intent)
                 .Build();
 
@@ -303,6 +304,7 @@ public partial class SupplierReturnIntegration(
         public string? ReturnCategory { get; set; }
         public string? NativeStatus { get; set; }
         public int? CustomApprovalStatusId { get; set; }
+        public string? SubmittedForApproval { get; set; }
         public string? NextApproverRole { get; set; }
     }
 
@@ -315,6 +317,7 @@ public partial class SupplierReturnIntegration(
                 ("BUILTIN.DF(t.custbody_dbti_return_category)", nameof(ApprovalEligibility.ReturnCategory)),
                 ("t.status", nameof(ApprovalEligibility.NativeStatus)),
                 ("t.custbody_dbti_custom_approval_status", nameof(ApprovalEligibility.CustomApprovalStatusId)),
+                ("t.custbody_dbti_submitted_for_approval", nameof(ApprovalEligibility.SubmittedForApproval)),
                 ("t.custbody_dbti_next_approver_role", nameof(ApprovalEligibility.NextApproverRole)))
             .From("transaction t")
             .WithSubsidiaries(httpContextAccessor, "t")
@@ -404,17 +407,11 @@ public partial class SupplierReturnIntegration(
         ValidateCreationQuantities(data);
         await ValidatePreferredVendorAsync(data);
         await ValidateOnHandQuantitiesAsync(data);
-        string payload = CreatePayload(data);
+        string payload = CreatePayload(data, isCreation: true);
         var uri = netsuiteService.GetRestAPIURI + "/record/v1/vendorReturnAuthorization";
 
-        try
-        {
-            _ = await netsuiteService.MakeRequest<object>(uri, payload, HttpMethod.Post);
-        }
-        catch (Exception ex) when (ex.Message.Equals("Empty response from NetSuite API", StringComparison.OrdinalIgnoreCase))
-        {
-            // Empty response is but http response is a success status code
-        }
+        var receipt = await netsuiteService.CreateRecordAsync(uri, payload);
+        await EnsureCreatedSupplierReturnIsDraftAsync(receipt);
 
         return true;
     }
@@ -454,19 +451,16 @@ public partial class SupplierReturnIntegration(
         {
             custbody_dbti_return_category = data.ReturnCategory?.Id ?? null,
             custbody_dbti_created_in_wms = true,
+            custbody_dbti_custom_approval_status = NetSuiteApprovalStatus.Draft,
+            custbody_dbti_submitted_for_approval = false,
+            orderStatus = "A",
             memo = data.Memo,
         };
         var payloadString = JsonSerializer.Serialize(payload, jsonOpts);
         var uri = netsuiteService.GetRestAPIURI + $"/record/v1/purchaseOrder/{data.SourcePO}/!transform/vendorReturnAuthorization";
 
-        try
-        {
-            _ = await netsuiteService.MakeRequest<object>(uri, payloadString, HttpMethod.Post);
-        }
-        catch (Exception ex) when (ex.Message.Equals("Empty response from NetSuite API", StringComparison.OrdinalIgnoreCase))
-        {
-            // Empty response is but http response is a success status code
-        }
+        var receipt = await netsuiteService.CreateRecordAsync(uri, payloadString);
+        await EnsureCreatedSupplierReturnIsDraftAsync(receipt);
 
         return true;
     }
@@ -610,7 +604,68 @@ public partial class SupplierReturnIntegration(
         return (response.items, response.totalResults);
     }
 
-    private string CreatePayload(SupplierReturnDTO data)
+    private async Task EnsureCreatedSupplierReturnIsDraftAsync(NetSuiteCreationReceiptDTO receipt)
+    {
+        var location = receipt.Location;
+        var path = Uri.TryCreate(location, UriKind.Absolute, out var absoluteLocation)
+            ? absoluteLocation.AbsolutePath
+            : location?.Split('?', '#')[0];
+        var segments = path?.TrimEnd('/').Split('/');
+        if (segments is null
+            || segments.Length < 2
+            || !segments[^2].Equals("vendorReturnAuthorization", StringComparison.OrdinalIgnoreCase)
+            || !int.TryParse(segments[^1], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var recordId)
+            || recordId <= 0)
+            throw new InvalidOperationException("NetSuite created the RTS but did not return a valid record location, so its Draft status could not be confirmed.");
+
+        await PatchDraftAsync();
+        var created = await ReadUntilDraftAsync();
+        if (!IsDraft(created))
+        {
+            await PatchDraftAsync();
+            created = await ReadUntilDraftAsync();
+        }
+
+        if (!IsDraft(created))
+            throw new InvalidOperationException($"RTS {recordId} was created, but NetSuite did not preserve Draft status and an unsubmitted state: native {created.NativeStatus ?? "missing"}/custom {created.CustomApprovalStatusId?.ToString() ?? "missing"}/submitted {created.SubmittedForApproval ?? "missing"}. Refresh the record and check its approval workflow before retrying.");
+
+        async Task PatchDraftAsync()
+        {
+            var uri = $"{netsuiteService.GetRestAPIURI}/record/v1/vendorReturnAuthorization/{recordId}";
+            var payload = JsonSerializer.Serialize(new
+            {
+                custbody_dbti_custom_approval_status = NetSuiteApprovalStatus.Draft,
+                custbody_dbti_submitted_for_approval = false
+            });
+            try
+            {
+                _ = await netsuiteService.MakeRequest<object>(uri, payload, HttpMethod.Patch,
+                    kind: NetSuiteRequestKind.Write);
+            }
+            catch (Exception ex) when (ex.Message.Equals("Empty response from NetSuite API", StringComparison.OrdinalIgnoreCase))
+            {
+                // Empty response is but http response is a success status code
+            }
+        }
+
+        async Task<ApprovalEligibility> ReadUntilDraftAsync()
+        {
+            var current = await ReadApprovalEligibilityAsync(recordId);
+            for (var attempt = 0; !IsDraft(current) && attempt < 3; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                current = await ReadApprovalEligibilityAsync(recordId);
+            }
+            return current;
+        }
+
+        static bool IsDraft(ApprovalEligibility state) =>
+            state.CustomApprovalStatusId == NetSuiteApprovalStatus.Draft
+            && string.Equals(state.SubmittedForApproval, "F", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string CreatePayload(SupplierReturnDTO data, bool isCreation = false)
     {
         var anon = new
         {
@@ -626,6 +681,8 @@ public partial class SupplierReturnIntegration(
             memo = data.Memo,       
             orderStatus = "A",
             custbody_dbti_created_in_wms = true,
+            custbody_dbti_custom_approval_status = isCreation ? (int?)NetSuiteApprovalStatus.Draft : null,
+            custbody_dbti_submitted_for_approval = isCreation ? (bool?)false : null,
             item = new
             {
                 items = data.Lines.Select(x => new

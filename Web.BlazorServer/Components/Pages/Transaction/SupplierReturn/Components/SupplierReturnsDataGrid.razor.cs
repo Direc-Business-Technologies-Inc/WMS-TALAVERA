@@ -107,9 +107,11 @@ public partial class SupplierReturnsDataGrid
             PrintStatusFilter.ApplyDateRange(intent, DateRangeStart, DateRangeEnd);
 
         var result = await returnHandler.GetReturnsDataGridAsync(intent);
-        // Selection applies to the current page only; discard it when the grid loads another page or filter.
-        SelectedRows.Clear();
         VisibleRows = result.Data.ToList();
+        // Keep selections from other pages and refresh selected rows that are visible again.
+        foreach (var row in VisibleRows)
+            if (SelectedRows.ContainsKey(row.Id))
+                SelectedRows[row.Id] = row;
         return (VisibleRows, result.Item2);
     }
     async Task DateRangeChanged((DateTime Start, DateTime End) range)

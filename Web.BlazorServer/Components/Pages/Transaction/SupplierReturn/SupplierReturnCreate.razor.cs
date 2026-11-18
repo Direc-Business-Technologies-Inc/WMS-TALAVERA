@@ -54,21 +54,31 @@ public partial class SupplierReturnCreate
     {
         IsBusy = true;
         await InvokeAsync(StateHasChanged);
-        var action = await AppActionFactory.RunConfirmedAsync(async () =>
+        try
         {
-            busyDialogService.Show(ActionCreateSupplierReturn);
-            await returnHandler.CreateSupplierReturnAsync(data);
-            busyDialogService.Hide();
+            var action = await AppActionFactory.RunConfirmedAsync(async () =>
+            {
+                busyDialogService.Show(ActionCreateSupplierReturn);
+                try
+                {
+                    await returnHandler.CreateSupplierReturnAsync(data);
+                }
+                finally
+                {
+                    busyDialogService.Hide();
+                }
+            }, ActionCreateSupplierReturn);
 
-        }, ActionCreateSupplierReturn);
-
-        action.OnSuccess(async () =>
+            action.OnSuccess(async () =>
+            {
+                await Task.Delay(100);
+                NavManager.NavigateTo(SupplierReturnRoutes.INDEX);
+            });
+        }
+        finally
         {
-            await Task.Delay(100);
-            NavManager.NavigateTo(SupplierReturnRoutes.INDEX);
-        });
-
-        IsBusy = false;
-        await InvokeAsync(StateHasChanged);
+            IsBusy = false;
+            await InvokeAsync(StateHasChanged);
+        }
     }
 }
