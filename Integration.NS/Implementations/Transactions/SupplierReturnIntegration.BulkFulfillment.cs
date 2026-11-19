@@ -27,6 +27,7 @@ public partial class SupplierReturnIntegration
                 ("BUILTIN.DF(bf.custrecord_bf_status)", nameof(BulkFulfillmentStatusDTO.Status)),
                 ("bf.custrecord_bf_error_message", nameof(BulkFulfillmentStatusDTO.ErrorMessage)))
             .From("customrecord_bulk_fulfillment bf")
+            .WithFilters(DataGridFilterUtilities.In("bf.custrecord_bf_subsidiary", allowedSubsidiaries.ToArray()))
             .WithDatagridIntent(intent, new Dictionary<string, string>
             {
                 [nameof(BulkFulfillmentStatusDTO.Date)] = "bf.custrecord_bf_date",
@@ -46,7 +47,8 @@ public partial class SupplierReturnIntegration
             // Use the native field name so the response contract matches the NetSuite custom field.
             .Select(("bf.custrecord_bf_return_to_supplier_ids", null))
             .From("customrecord_bulk_fulfillment bf")
-            .WithFilters(DataGridFilterUtilities.Equal("bf.id", bulkId))
+            .WithFilters(DataGridFilterUtilities.Equal("bf.id", bulkId),
+                DataGridFilterUtilities.In("bf.custrecord_bf_subsidiary", allowedSubsidiaries.ToArray()))
             .Build();
         var references = await netsuiteService.ExecuteSuiteQLQuery<BulkFulfillmentReturnIds>(
             referencesQuery.Query, limit: 1, ct: ct);
@@ -87,7 +89,8 @@ public partial class SupplierReturnIntegration
             return BulkFulfillmentResultDTO.Reject("Your subsidiary access could not be established. Sign in again or contact an administrator.");
 
         // Revalidate the entire selection against NetSuite, bypassing the grid cache.
-        var query = builderFactory.Create().Select(("t.id", nameof(SupplierReturnNSDTO.Id)))
+        var query = builderFactory.Create().Select(("t.id", nameof(SupplierReturnNSDTO.Id)),
+                ("t.subsidiary", nameof(SupplierReturnNSDTO.SubsidiaryId)))
             .From("transaction t")
             .WithFilters(
                 DataGridFilterUtilities.Equal("t.recordtype", "vendorreturnauthorization"),
@@ -106,8 +109,12 @@ public partial class SupplierReturnIntegration
         if (!ids.ToHashSet().SetEquals(accessible.items.Select(row => row.Id)))
             return BulkFulfillmentResultDTO.Reject("One or more selected records are no longer accessible RTS records. Refresh the grid and review your selection.");
 
+        var subsidiaries = accessible.items.Select(row => row.SubsidiaryId).Distinct().ToArray();
+        if (subsidiaries.Length != 1 || subsidiaries[0] <= 0 || !allowedSubsidiaries.Contains(subsidiaries[0]))
+            return BulkFulfillmentResultDTO.Reject("Select RTS records from a single accessible subsidiary to submit bulk fulfillment.");
+
         var payload = new BulkFulfillmentPayloadDTO(
-            DateOnly.FromDateTime(DateTimeProvider.Today), ids, data.Memo);
+            DateOnly.FromDateTime(DateTimeProvider.Today), ids, data.Memo, subsidiaries[0]);
         ct.ThrowIfCancellationRequested();
         try
         {

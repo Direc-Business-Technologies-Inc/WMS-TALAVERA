@@ -4,8 +4,9 @@ namespace Integration.NS.DataTransferObjects.SupplierReturn;
 
 public record BulkFulfillmentPayloadDTO
 {
-    public BulkFulfillmentPayloadDTO(DateOnly date, IEnumerable<int> returnIds, string? memo)
+    public BulkFulfillmentPayloadDTO(DateOnly date, IEnumerable<int> returnIds, string? memo, int subsidiaryId)
     {
+        Subsidiary = new(subsidiaryId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Date = date;
         Memo = memo;
         Returns = new(returnIds.Select(id => new RecordReference(
@@ -23,6 +24,9 @@ public record BulkFulfillmentPayloadDTO
 
     [JsonPropertyName("custrecord_bf_status")]
     public RecordReference Status { get; } = new("1");
+
+    [JsonPropertyName("custrecord_bf_subsidiary")]
+    public RecordReference Subsidiary { get; }
 
     public record RecordReference([property: JsonPropertyName("id")] string Id);
     public record ReferenceCollection([property: JsonPropertyName("items")] RecordReference[] Items);

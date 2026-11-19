@@ -27,6 +27,7 @@ public class BulkFulfillmentTests
         Assert.Equal(1, count);
         Assert.Contains(client.Queries, sql => sql.Contains("customrecord_bulk_fulfillment bf") &&
             sql.Contains("custrecord_bf_status") && sql.Contains("custrecord_bf_memo"));
+        Assert.Contains("bf.custrecord_bf_subsidiary IN (7)", Assert.Single(client.Queries));
     }
 
     [Fact]
@@ -66,6 +67,7 @@ public class BulkFulfillmentTests
         Assert.Equal(2, rows.Count);
         Assert.Contains("custrecord_bf_return_to_supplier_ids", client.Queries[0]);
         Assert.Contains("bf.id = 301", client.Queries[0]);
+        Assert.Contains("bf.custrecord_bf_subsidiary IN (7)", client.Queries[0]);
         Assert.Contains("t.id IN", client.Queries[1]);
         Assert.Contains("341069", client.Queries[1]);
         Assert.Contains("341070", client.Queries[1]);
@@ -98,8 +100,8 @@ public class BulkFulfillmentTests
     private static (SupplierReturnIntegration Sut, RestCapturingNetSuiteClient Client) Create()
     {
         var client = new RestCapturingNetSuiteClient { CreationLocation = "/record/v1/customrecord_bulk_fulfillment/42" };
-        client.QueryItems.Add(new SupplierReturnNSDTO { Id = 1234 });
-        client.QueryItems.Add(new SupplierReturnNSDTO { Id = 5678 });
+        client.QueryItems.Add(new SupplierReturnNSDTO { Id = 1234, SubsidiaryId = 7 });
+        client.QueryItems.Add(new SupplierReturnNSDTO { Id = 5678, SubsidiaryId = 7 });
         return (new(client, new HttpContextAccessor(), new SuiteQLQueryBuilderFactoryService()), client);
     }
 
@@ -116,7 +118,8 @@ public class BulkFulfillmentTests
         Assert.Equal(HttpMethod.Post, write.Method);
         Assert.Equal("/record/v1/customrecord_bulk_fulfillment", write.Url);
         using var json = JsonDocument.Parse(write.Body!);
-        Assert.Equal(4, json.RootElement.EnumerateObject().Count());
+        Assert.Equal(5, json.RootElement.EnumerateObject().Count());
+        Assert.Equal("7", json.RootElement.GetProperty("custrecord_bf_subsidiary").GetProperty("id").GetString());
         Assert.Equal("1", json.RootElement.GetProperty("custrecord_bf_status").GetProperty("id").GetString());
         Assert.Equal("Warehouse RTS batch", json.RootElement.GetProperty("custrecord_bf_memo").GetString());
         Assert.Equal(new[] { "1234", "5678" }, json.RootElement.GetProperty("custrecord_bf_return_to_supplier_ids").GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()));
@@ -130,7 +133,7 @@ public class BulkFulfillmentTests
     public void Payload_uses_rest_date_and_reference_shapes_for_the_reported_rejected_selection()
     {
         var payload = new BulkFulfillmentPayloadDTO(new DateOnly(2026, 11, 9),
-            [338717, 338293, 338713, 335754, 335753, 335851], "November supplier return batch");
+            [338717, 338293, 338713, 335754, 335753, 335851], "November supplier return batch", 7);
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(payload));
         Assert.Equal("2026-11-09", json.RootElement.GetProperty("custrecord_bf_date").GetString());
         Assert.Equal("November supplier return batch", json.RootElement.GetProperty("custrecord_bf_memo").GetString());
@@ -155,6 +158,29 @@ public class BulkFulfillmentTests
         Assert.Equal(BulkFulfillmentOutcome.Rejected, result.Outcome);
         Assert.Empty(client.Writes);
         Assert.Empty(client.Queries);
+    }
+
+    [Fact]
+    public async Task Submission_uses_the_records_subsidiary_not_the_first_allowed_subsidiary()
+    {
+        var (sut, client) = Create();
+        var result = await sut.SubmitBulkFulfillmentAsync(new([1234, 5678]), [2, 7]);
+        Assert.Equal(BulkFulfillmentOutcome.Submitted, result.Outcome);
+        using var json = JsonDocument.Parse(Assert.Single(client.Writes).Body!);
+        Assert.Equal("7", json.RootElement.GetProperty("custrecord_bf_subsidiary").GetProperty("id").GetString());
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(0)]
+    [InlineData(9)]
+    public async Task Mixed_missing_or_unauthorized_subsidiary_never_posts(int subsidiaryId)
+    {
+        var (sut, client) = Create();
+        ((SupplierReturnNSDTO)client.QueryItems[1]).SubsidiaryId = subsidiaryId;
+        var result = await sut.SubmitBulkFulfillmentAsync(new([1234, 5678]), [2, 7]);
+        Assert.Equal(BulkFulfillmentOutcome.Rejected, result.Outcome);
+        Assert.Empty(client.Writes);
     }
 
     [Fact]
