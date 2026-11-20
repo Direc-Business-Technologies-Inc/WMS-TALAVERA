@@ -1,14 +1,15 @@
 ﻿@page "/login"
 @using Mobile.MAUI.Components.Base
 @using Mobile.MAUI.Components.Pages.Administrator
+@using Microsoft.Maui.ApplicationModel
 @layout CleanLayout
 @inherits BaseComponent
 <RadzenButton Icon="settings" Size=ButtonSize.Small IconColor="@Radzen.Colors.Base500" Variant="Variant.Text" class="rz-border-radius-10 rz-shadow-1 position-absolute" Style="top: 5px; right: 10px;" Click="@OpenEditEndpointSettingsDialog" />
 
-<RadzenTemplateForm Data="@Credential" TItem="CredentialVM" Submit="@SubmitLogin">
-    <RadzenStack JustifyContent=JustifyContent.Center AlignItems="AlignItems.Center" Style="height: 100vh;">
-        <RadzenStack JustifyContent=JustifyContent.Center AlignItems="AlignItems.Center" class="rz-w-md-50 rz-l-25" Gap="0">
-            <RadzenImage Path="/img/wms_with_text.png" />
+<RadzenStack JustifyContent=JustifyContent.Center AlignItems="AlignItems.Center" Style="min-height: 100vh; padding: 48px 16px;">
+    <RadzenStack JustifyContent=JustifyContent.Center AlignItems="AlignItems.Center" class="rz-w-md-50 rz-l-25" Gap="0">
+        <RadzenImage Path="/img/wms_with_text.png" />
+        <RadzenTemplateForm Data="@Credential" TItem="CredentialVM" Submit="@SubmitLogin" class="rz-w-100">
             <RadzenStack>
                 <RadzenFormField Text="Username" class="rz-w-100 rz-mt-4" >
                     <RadzenTextBox Name="username-fld" @bind-Value=@Credential.UserName class="rz-w-100" />
@@ -24,9 +25,13 @@
 
 
             <RadzenButton @ref="SubmitBtn" class="rz-w-100 rz-mt-6" IsBusy="Actionlogin.Busy" Text="Login" BusyText="Logging in" ButtonType="ButtonType.Submit" />
-        </RadzenStack>
+        </RadzenTemplateForm>
+        <p class="rz-mt-3 rz-mb-0" style="text-align: center; color: var(--rz-text-secondary-color);">
+            Version @AppInfo.Current.VersionString (build @AppInfo.Current.BuildString)
+        </p>
+        <AppUpdateAction />
     </RadzenStack>
-</RadzenTemplateForm>
+</RadzenStack>
 @code {
     async Task OpenEditEndpointSettingsDialog()
     {

@@ -8,7 +8,14 @@
 **Spec:** [design.md](design.md)
 **Goal:** Operator-initiated optional updates through a homepage action, preserving verified download/installation and independent IIS publication.
 
+**Implementation review (2026-11-20):** Repository changes and automated validation are recorded in [implementation.md](implementation.md). Live IIS configuration and device/preservation pilot checkpoints remain pending; they are not implied complete by a successful desktop build.
+
 ## Decision correction and constraints
+
+**2026-11-20 placement revision:** Per the device-pilot request, move OTA access
+to `Components/Pages/Login/Login.razor`, outside the credential form, and show
+the installed version/build. Remove the authenticated-homepage placement. This
+supersedes homepage-only and pre-login-deferred statements in the original tasks.
 
 This revision supersedes the October startup check, root `UpdateGate`, mandatory enforcement, and automatic resume discovery tasks. Do not implement them. The user approved optional, manual updates on 2026-11-19.
 

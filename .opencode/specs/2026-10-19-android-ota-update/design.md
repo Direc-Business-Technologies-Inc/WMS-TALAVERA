@@ -8,6 +8,15 @@
 
 ## Decision correction and rationale
 
+**2026-11-20 placement revision:** The user requested access before authentication
+during the device pilot. `Components/Pages/Login/Login.razor` now hosts the reused
+`AppUpdateAction` below the credential form and installed version/build label;
+`ModulesNavigation.razor` no longer hosts it. Keep update controls outside the
+login form so update actions cannot submit credentials. Use a scrollable/minimum-
+height login layout. Local pending-install reporting follows the login component's
+initialization/return, with no automatic OTA requests. Earlier homepage-only and
+pre-login-deferred statements are superseded by this placement decision.
+
 The 2026-11-19 operator-managed workflow supersedes the October startup enforcement design. Replace the proposed `UpdateGate` with a homepage **Check for updates** action. Retire startup discovery, Router gating, mandatory states, automatic resume manifest fetching, and pilot-to-mandatory promotion. Preserve IIS delivery, numeric comparison, verified downloads, and Android installation.
 
 Operators choose an appropriate time after a release announcement. This avoids launch dependencies and warehouse interruptions. The accepted trade-off is that release adoption depends on communication; old versions remain usable. A legacy `Mandatory` field is ignored, including `true` (Req 1.2, 2.2).

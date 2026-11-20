@@ -8,6 +8,13 @@
 
 ## Decision correction — 2026-11-19
 
+**2026-11-20 placement revision:** At the user's request during the device pilot,
+move the optional update action from the authenticated homepage to the login page,
+and display the installed mobile display version/build there. No sign-in is
+required for manual updates. This supersedes the homepage-only/pre-login-excluded
+placement statements below; all optional/manual-only, transport, integrity and
+installer constraints remain active. No discovery is triggered by opening login.
+
 At the user's request, operator-initiated, optional updates replace the previously confirmed startup-check and mandatory-gate design. There is no startup discovery, automatic resume discovery, or mandatory enforcement. This supersedes the October startup/blocking decisions; fixed HTTPS IIS hosting and the download/verification/Android installation process remain in scope.
 
 ## Introduction and user stories

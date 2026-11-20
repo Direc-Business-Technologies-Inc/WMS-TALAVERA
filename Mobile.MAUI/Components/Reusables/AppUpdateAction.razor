@@ -1,0 +1,121 @@
+@implements IDisposable
+
+@if (OperatingSystem.IsAndroid())
+{
+    <RadzenButton Text="Check for updates" Icon="system_update" Click="Check" Disabled="busy" class="rz-mt-4" />
+    @if (!visible && downloadedRelease != null)
+    {
+        <RadzenButton Text="Review downloaded update" Click="ReviewDownload" Disabled="busy" class="rz-mt-2" />
+    }
+    @if (visible)
+    {
+        <section role="region" aria-label="App update" class="rz-p-3" style="max-width:100%; overflow-wrap:anywhere">
+            <p>Installed: @updater?.InstalledVersion</p>
+            <p role="status">@message</p>
+            @if (release != null)
+            {
+                <p>Latest: @release.Version (@release.VersionCode)</p>
+                <p style="white-space:pre-wrap">@release.ReleaseNotes</p>
+                @if (release != downloadedRelease)
+                {
+                    <RadzenButton Text="Download update" Click="Download" Disabled="busy" />
+                }
+            }
+            @if (downloading)
+            {
+                <p>@(progress.HasValue ? $"Downloading {progress:F0}%" : "Downloading…")</p>
+                <RadzenButton Text="Cancel" Click="Cancel" />
+            }
+            @if (downloadedRelease != null)
+            {
+                <p>Downloaded: @downloadedRelease.Version (@downloadedRelease.VersionCode)</p>
+                <p style="white-space:pre-wrap">@downloadedRelease.ReleaseNotes</p>
+                <p>Android will ask you to confirm installation. If permission is disabled, enable “Allow from this source” (or “Unknown sources” on Android 7) in settings, return here, then tap Install again.</p>
+                <RadzenButton Text="Install" Click="Install" Disabled="busy" />
+            }
+            <RadzenButton Text="Retry check" Click="Check" Disabled="busy" />
+            <RadzenButton Text="Later / Dismiss" Click="Dismiss" Disabled="busy" />
+            <p>For help, contact your WMS support team with the installed and latest versions.</p>
+        </section>
+    }
+}
+
+@code {
+#if ANDROID
+    [Inject] public AppUpdateService? updater { get; set; }
+    [Inject] public Mobile.MAUI.Platforms.Android.ApkInstaller Installer { get; set; } = default!;
+#else
+    AppUpdateService? updater;
+#endif
+    AppRelease? release;
+    AppRelease? downloadedRelease;
+    bool visible, busy, downloading;
+    string message = "";
+    double? progress;
+    CancellationTokenSource? cancellation;
+
+    protected override void OnInitialized()
+    {
+        RestoreDownload();
+#if ANDROID
+        Mobile.MAUI.Platforms.Android.ApkInstaller.Returned += OnReturn;
+        Completion();
+#endif
+    }
+
+    void Completion()
+    {
+        RestoreDownload();
+#if ANDROID
+        var result = Installer.ConsumeCompletion();
+        if (result != null) { visible = true; message = result; }
+#endif
+    }
+    void RestoreDownload() => downloadedRelease = updater?.DownloadedRelease;
+    void ReviewDownload()
+    {
+        RestoreDownload();
+        visible = true;
+        message = downloadedRelease != null ? "Downloaded update ready. Tap Install when ready." : "The cached update is no longer available. Check for updates to download it again.";
+    }
+    void OnReturn() => _ = InvokeAsync(() => { Completion(); StateHasChanged(); });
+    async Task Check()
+    {
+        if (busy || updater == null) return;
+        visible = busy = true; release = null; message = "Checking…";
+        try { release = await updater.CheckAsync(); message = release == null ? "You're up to date." : "An optional update is available."; }
+        catch (Exception ex) { message = "Unable to check for updates. " + ex.Message; }
+        finally { RestoreDownload(); busy = false; }
+    }
+    async Task Download()
+    {
+        if (busy || release == null || updater == null) return;
+        busy = downloading = true; downloadedRelease = null; progress = null;
+        cancellation = new();
+        try
+        {
+            await updater.DownloadAsync(release, new Progress<double?>(p => { progress = p; _ = InvokeAsync(StateHasChanged); }), cancellation.Token);
+            message = "Download verified. Tap Install when ready.";
+        }
+        catch (OperationCanceledException) { message = "Download cancelled or timed out. You can retry."; }
+        catch (Exception ex) { message = "Unable to download update. " + ex.Message; }
+        finally { RestoreDownload(); downloading = busy = false; cancellation.Dispose(); cancellation = null; }
+    }
+    async Task Install()
+    {
+        if (busy || updater == null) return;
+        busy = true;
+        try { await updater.InstallAsync(); message = "Confirm installation in Android, or return here and tap Install after granting permission."; }
+        catch (Exception ex) { message = "Unable to install update. " + ex.Message; }
+        finally { RestoreDownload(); busy = false; }
+    }
+    void Cancel() => cancellation?.Cancel();
+    void Dismiss() => visible = false;
+    public void Dispose()
+    {
+        cancellation?.Cancel();
+#if ANDROID
+        Mobile.MAUI.Platforms.Android.ApkInstaller.Returned -= OnReturn;
+#endif
+    }
+}

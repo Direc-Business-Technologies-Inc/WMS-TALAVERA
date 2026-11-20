@@ -18,6 +18,8 @@
   <!-- Exercise the actual page logic without requiring Android/iOS workloads.
        Platform/transport and Razor-generated base declarations live in the host. -->
   <ItemGroup>
+    <Compile Include="../Mobile.MAUI/Services/AppUpdateService.cs" Link="AppUpdateService.cs" />
+    <Compile Include="../Mobile.MAUI/Services/AppUpdateLimits.cs" Link="AppUpdateLimits.cs" />
     <Compile Include="../Mobile.MAUI/Components/Pages/Packing/**/*ItemView.razor.cs" Link="Pages/%(Filename)%(Extension)" />
     <Compile Include="../Mobile.MAUI/Components/Reusables/ManualEntryDialog.razor.cs" Link="ManualEntryDialog.cs" />
     <Compile Include="../Mobile.MAUI/Helpers/PackingSessionGate.cs" Link="PackingSessionGate.cs" />

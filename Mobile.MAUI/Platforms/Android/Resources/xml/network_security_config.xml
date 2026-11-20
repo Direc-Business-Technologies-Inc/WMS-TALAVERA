@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Preserve existing HTTP operational endpoints, including 192.168.2.33:8528.
+         AppUpdateService separately enforces HTTPS for every manifest/APK request. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <!-- PILOT: host scoped, not port scoped. Do not extend this certificate to other hosts.
+         Expiry/address validation still applies; no accept-all callback is used. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.2.33</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/wms_ota_pilot" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

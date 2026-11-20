@@ -11,6 +11,11 @@ namespace Mobile.MAUI
     public class MainActivity : MauiAppCompatActivity
     {
         TestBroadcastReceiver _testReceiver;
+        protected override void OnResume()
+        {
+            base.OnResume();
+            ApkInstaller.NotifyReturn();
+        }
         protected override void OnCreate(Bundle savedInstanceState)
         {
             _testReceiver = new TestBroadcastReceiver();
