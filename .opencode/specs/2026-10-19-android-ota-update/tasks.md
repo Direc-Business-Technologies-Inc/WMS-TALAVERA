@@ -1,123 +1,112 @@
 # Tasks — Android Over-The-Air APK Update
 
-**Date:** 2026-10-19
-**Status:** Confirmed
+**Date:** 2026-10-19 (revised 2026-11-19)
+**Status:** Confirmed — user-requested revision
 **Mode:** FEATURE
+**Scope:** Android `Mobile.MAUI` + static HTTPS IIS release hosting
+**Related:** [requirements.md](requirements.md)
 **Spec:** [design.md](design.md)
-**Goal:** Deliver prompted Android APK updates through a fixed HTTPS IIS update site, without requiring API deployment for mobile-only releases.
+**Goal:** Operator-initiated optional updates through a homepage action, preserving verified download/installation and independent IIS publication.
 
-> **Review revision (2026-10-28):** Replaced the API-hosted update plan with IIS static hosting for both `latest.json` and versioned APKs. No automatic version-increment feature is included.
+## Decision correction and constraints
 
-## Verified technical context and constraints
+This revision supersedes the October startup check, root `UpdateGate`, mandatory enforcement, and automatic resume discovery tasks. Do not implement them. The user approved optional, manual updates on 2026-11-19.
 
-- `Mobile.MAUI` targets `net9.0-android`, minimum Android API 24 (`Mobile.MAUI/Mobile.MAUI.csproj:4,39`). `ApplicationDisplayVersion` and `ApplicationVersion` are at lines 31-32.
-- MAUI documents Android `AppInfo.Current.BuildString` as `android:versionCode`; still verify it against a built APK on a pilot device.
-- Root component path is `MainPage.xaml:9-12` → `Components/Routes.razor:3-16`. Preserve the existing authentication cascade and Router.
-- Operational endpoint settings (`endpoint-settings`) and Polaris default are unrelated to the update host. Fixed update URL must not depend on `EndpointHelper`, `EndpointDefaults`, or API endpoint changes.
-- Do not modify `ApiClientService`, endpoint settings contract, authentication, scanner behavior, or existing API routes. No `Api.CoreWebAPI` source or deployment changes are needed for OTA.
-- Keep same release signing identity for every upgrade; increase `ApplicationVersion` for each published APK. No auto-increment logic is part of this plan.
-- Startup check failure is fail-open. If installer-return recheck fails while the app already has a mandatory gate active, retain the gate and provide retry.
-- Do not create a test project; no branching, committing, or pushing as part of this specification.
+- Reverify current MAUI framework/minimum SDK, package identity, homepage location, UI conventions, and test infrastructure before implementation. The original plan targeted .NET 9 Android/API 24; these are not a substitute for inspecting current project files.
+- Preserve routing/authentication, `ApiClientService`, endpoint settings, scanners and transaction workflows.
+- No OTA request during launch, ordinary resume, navigation, reconnect, or endpoint edits. Service initialization is inert.
+- No API project/deployment, database, integration, signing-identity change, or new test project is required.
+- Implementation files below are proposed unless explicitly described as existing; no tasks are marked implemented by this planning revision.
 
-## Phase 1 — IIS update-site contract and release configuration
+## Phase 1 — Verify insertion points and hosting
 
-### Task 1.1: Confirm IIS update-site deployment settings
-`_Requirements: 1.1, 1.3, 1.4, 5.5, 6.1, 6.2, 9.1, 9.2_`
+### Task 1.1: Locate current homepage, lifecycle and validation seams
+_Requirements: 1.5, 2.5, 4.4, 8.1, 8.2, P1–P8_
 
-- Agree with the client on production and staging HTTPS URLs, for example `https://updates.client.example.com/android/latest.json` and `/android/apk/{version}.apk`.
-- Configure a trusted TLS certificate, read-only IIS identity/ACL, no directory browsing, `.apk` MIME type `application/vnd.android.package-archive`, and manifest revalidation/no-cache headers. Versioned APKs may be long-lived immutable cached.
-- Keep release files in a persistent IIS directory, separate from API publish output. Confirm deploying `Api.CoreWebAPI` cannot overwrite/delete these files.
-- **Done when:** pilot device and workstation can fetch the manifest and APK over trusted HTTPS; IIS serves intended files only with expected MIME/cache behavior.
+- Inspect `Mobile.MAUI/Mobile.MAUI.csproj`, `Components/Routes.razor`, `MainPage.xaml`, `Services/Extensions.cs`, Android lifecycle/platform files, and closest homepage dialog/action conventions.
+- Record the actual routed homepage/component files before editing; do not guess their names.
+- Identify a local-only pending-install completion hook and current tests capable of covering pure logic; correct the original assumption that no mobile test project exists.
+- Verify installed integer version API and runtime package/provider authority; investigate the previously noted manifest/csproj identity discrepancy without changing package identity.
+- **Done when:** exact insertion points, build prerequisites, platform guards and applicable validation commands are documented for implementation.
 
-### Task 1.2: Define manifest schema and fixed URL configuration
-`_Requirements: 1.2, 1.5, 9.1, 9.2_`
+### Task 1.2: Confirm IIS contract and configuration
+_Requirements: 1.1–1.4, 1.2, 3.5, 5.5, 6.1–6.4, 9.1, 9.2, P9_
 
-- Document plain JSON `latest.json` fields: `Version`, `VersionCode`, `ApkUrl`, `Sha256`, `ReleaseNotes`, `Mandatory`.
-- Add a non-secret fixed manifest URL setting for the Android mobile build/deployment. Use separate staging/production configuration as required; never derive it from `endpoint-settings` or API URL.
-- Require client validation of HTTPS, trusted certificate, no HTTPS-to-HTTP redirect, positive `VersionCode`, non-empty version, 64-hex SHA-256, absolute HTTPS `ApkUrl`, and valid JSON. Invalid response is a failed check, not an up-to-date result.
-- **Done when:** documented example manifest passes validation and staging/production URL selection is explicit.
+- Confirm staging/production fixed HTTPS manifest URLs and persistent versioned APK storage separate from API output.
+- Configure trusted TLS, read ACLs, no directory browsing, APK MIME and manifest no-cache/revalidation.
+- Define `Version`, `VersionCode`, `ApkUrl`, `Sha256`, `ReleaseNotes`; omit `Mandatory`. Document that legacy Mandatory is ignored.
+- Validate positive integer code, display version, 64-hex hash and intended-site absolute HTTPS APK URL; reject insecure redirects.
+- **Checkpoint:** workstation and pilot device can retrieve intended artifacts with correct MIME/cache/TLS behavior, and API deployment cannot remove them.
 
-## Phase 2 — Mobile update service
+## Phase 2 — Update service and integrity
 
-### Task 2.1: Implement `AppUpdateService`
-`_Requirements: 1.5, 1.6, 2.1, 2.6, P6, P9_`
+### Task 2.1: Implement explicit, single-flight checking
+_Requirements: 1.5, 1.6, 2.1–2.6, 7.1, 9.1, P3, P6, P7_
 
-- Add `Mobile.MAUI/Services/AppUpdateService.cs`; register via `Services/Extensions.cs`.
-- Fetch fixed `latest.json` with bounded timeout and cache revalidation. Use normal certificate validation; reject downgrade redirects. Do not reuse `ApiClientService`.
-- Read installed version code safely from the Android MAUI app info value and compare numerically with manifest `VersionCode`.
-- Return `UpToDate`, `Optional`, `Mandatory`, or `CheckFailed`; startup exceptions/invalid responses fail open and never escape into app startup.
-- Operational API endpoint changes must not alter update URL or trigger a mid-session enforcement check.
-- **Done when:** service handles current/newer/optional/mandatory, invalid manifest, offline, timeout, and altered API endpoint cases as specified.
+- Add proposed `Mobile.MAUI/Services/AppUpdateService.cs` and register through existing `Services/Extensions.cs` without fetching during construction/registration.
+- Own a bounded-timeout HTTP client; request manifest revalidation and enforce trusted HTTPS/no downgrade redirects.
+- Return `UpToDate`, `Available`, `CheckFailed`; safely compare installed integer code. Ignore legacy Mandatory, including true.
+- Guard concurrent operations at service level; release guard on every exit; record check outcome/time in `Preferences`.
+- **Done when:** explicit checks handle equal/lower/newer, invalid manifest, offline and timeout correctly; registration/launch makes zero OTA requests and rapid taps start one operation.
 
-### Task 2.2: Implement download, integrity, and diagnostics
-`_Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 7.1, 7.2_`
+### Task 2.2: Implement verified cancellable downloads
+_Requirements: 2.6, 3.1–3.6, 7.2_
 
-- Download to app-private cache with progress and cancellation; accept only absolute HTTPS APK URLs and prevent redirect downgrade.
-- Calculate SHA-256 for downloaded bytes; delete partial/cancelled/mismatched files; never offer install unless hash matches.
-- Record last check result/time locally using `Preferences`; provide readable error text.
-- **Done when:** valid download hash matches; modified hash, HTTP URL, redirect downgrade, cancellation, and network failure do not offer installation and leave no partial file.
+- Download the explicitly selected release snapshot to private cache with progress/cancellation and secure redirect handling.
+- Verify SHA-256 before installation; delete partial/cancelled/mismatched files. Provide readable errors and explicit retry.
+- **Checkpoint:** valid APK passes; interruption, cancellation, missing file, bad hash, HTTP and downgrade redirects never offer installation or leave partial artifacts; subsequent retries work.
 
-## Phase 3 — Update gate and Android installation
+## Phase 3 — Homepage UI and Android installation
 
-### Task 3.1: Add root update gate
-`_Requirements: 2.2, 2.3, 2.4, 2.5, 2.6, 7.2, 7.3, 8.2_`
+### Task 3.1: Add optional homepage update action
+_Requirements: 1.5, 1.6, 2.2–2.6, 7.2, 7.3, 8.1, 8.2, P1, P4, P7, P8_
 
-- Add `Mobile.MAUI/Components/UpdateGate.razor` and code-behind; wrap the existing Router in `Components/Routes.razor` with `ChildContent`.
-- Preserve `CascadingAuthenticationState`, `AuthorizeRouteView`, `DefaultLayout`, and `FocusOnNavigate` unchanged.
-- `Ready` renders child Router; mandatory update renders non-dismissible block and support guidance; optional update allows Later; download state shows progress/cancel.
-- Startup check runs once per app start. No timer or network-change subscription. Do not block an active session for a release published mid-session.
-- **Done when:** mandatory gate hides every route; optional Later and up-to-date/fail-open startup render existing router unchanged.
+- In the homepage files located by Task 1.1, add Android-only **Check for updates** as an action button.
+- Follow existing component/dialog conventions; show Checking and disable conflicting actions while busy.
+- Show explicit UpToDate with installed version, or installed/latest versions and release notes with **Download update** and **Later**.
+- Add progress/Cancel, readable errors, Retry and dismissal. Download only after confirmation.
+- Preserve Router/auth cascade/layout behavior; add no root gate, polling, connectivity check, automatic badge fetch or navigation-triggered discovery.
+- **Done when:** every outcome can leave warehouse work accessible; legacy Mandatory true is still dismissible; rapid taps cannot duplicate work.
 
-### Task 3.2: Add Android FileProvider and install hand-off
-`_Requirements: 4.1, 4.2, 4.3, 4.4, 4.5_`
+### Task 3.2: Add Android installation and local completion handling
+_Requirements: 4.1–4.5, 7.2, 8.1, 8.2, P6_
 
-- Resolve actual runtime package name before configuring provider authority; note discrepancy between `Platforms/Android/AndroidManifest.xml` and csproj `ApplicationId`.
-- Add `REQUEST_INSTALL_PACKAGES`, non-exported FileProvider, and `Platforms/Android/Resources/xml/file_paths.xml` exposing only cache path.
-- Verify/install-source settings behavior on Android API 24-25 and API 26+; do not assume older versions expose the per-app API.
-- Open verified APK through a `content://` URI and Android installer confirmation; never silently install.
-- On app resume, re-read installed version. If a mandatory gate is active and the installer was cancelled or the recheck fails, retain the gate with retry; clear only after a successful check confirms the requirement is met or no longer required.
-- **Done when:** signed pilot APK update installs over existing app; returning without installing retains mandatory gate; settings prompt works on supported OS versions.
+- Add proposed `Platforms/Android/ApkInstaller.cs`, `REQUEST_INSTALL_PACKAGES`, non-exported FileProvider/read grants and narrowly scoped `Resources/xml/file_paths.xml` under `Mobile.MAUI`.
+- Use verified runtime package authority. Guard per-app permission APIs to API 26+ and verify API 24–25 behavior where supported.
+- Explain unknown-sources permission and open settings; returning requires an explicit Install action, with cached artifact revalidation.
+- Hand only a verified APK to Android using `content://`, APK MIME and explicit system confirmation.
+- Persist pending target code/display version before installer hand-off. After installer return or next launch, compare installed code locally; report success only at/above target, otherwise not completed. Clear the handled marker; explicit retry revalidates cached content.
+- Never auto-fetch a manifest or auto-install on resume; no enforcement state survives cancellation.
+- **Checkpoint:** same-key upgrade works without uninstall; cancellation, settings return, process death and next-launch completion produce truthful results with zero automatic OTA requests.
 
-## Phase 4 — Release runbook and pilot
+## Phase 4 — Publishing and validation
 
-### Task 4.1: Document manual version discipline and artifact-derived manifest generation
-`_Requirements: 5.1, 5.2, 5.3, 5.4, 5.7, 2.7, 9.3_`
+### Task 4.1: Provide artifact-derived manifest and operator runbook
+_Requirements: 2.7, 5.1–5.7, 6.1–6.3, 9.2, 9.3, P9_
 
-- Document that the operator manually increments `ApplicationVersion` for every published release; do not add auto-increment tooling.
-- Provide one documented command/script that takes the built signed APK, extracts its display version and Android version code, calculates SHA-256, and generates `latest.json` using release notes, mandatory flag, and the configured HTTPS APK URL as inputs. It must validate that required values are present and match the artifact.
-- Publish process: build signed Release APK; generate manifest from that exact artifact; upload APK under immutable versioned filename; upload `latest.json` last; pilot as optional; after successful pilot, replace manifest with `Mandatory: true` if required.
-- Keep old APKs and manifest copies for rollback. Explain that manifest rollback cannot downgrade installed APKs; repair requires higher-version same-key APK.
-- **Done when:** another operator can follow the runbook and the generated manifest hash/version code match the exact APK.
+- Document manual `ApplicationVersion` increase and same release signing identity.
+- Provide one documented command/script extracting APK display version/code and SHA-256, using release notes and configured HTTPS APK URL. Generate no Mandatory flag.
+- Publish immutable APK first, manifest last; pilot via explicit check before announcing fleet availability. Do not promote to mandatory.
+- Provide announcement instructions: homepage → **Check for updates** → review → **Download update** → Android confirmation.
+- Retain prior artifacts/manifest copies and explain advertised-release rollback versus higher-code same-key repair. Document homepage-only access limitation and operator-managed adoption.
+- **Done when:** another release operator can generate matching metadata/hash and follow the runbook without API deployment.
 
-### Task 4.2: Execute pilot and regression checks
-`_Requirements: 5.5, 5.6, P1, P2, P3, P4, P5, P6, P7, P8, P9_`
+### Task 4.2: Execute pilot, network and preservation checks
+_Requirements: 1.1–1.6, 2.1–2.7, 3.1–3.6, 4.1–4.5, 5.5, 5.6, 6.1–6.4, 7.1–7.3, 8.1, 8.2, 9.1–9.3, P1–P9_
 
-- Test fresh install, up-to-date, optional update/Later, mandatory update, offline startup, malformed manifest, download failure, bad hash, installer cancellation/resume, and repair APK.
-- Verify same-key signed APK installs over current pilot APK without uninstall; confirm runtime version code, package identity, HTTPS trust, progress, and recovery process.
-- Verify API deployment is not required and cannot alter IIS update files; changing operational API endpoint does not change updater URL.
-- Regression-check login/token refresh, endpoint settings, 401 handling, scanner broadcasts, existing API routes, scan-first workflows, and fresh quantity validation.
-- **Done when:** device and IIS checks pass and results are recorded before mandatory fleet rollout.
+- Observe zero OTA traffic during launch, ordinary resume, navigation, reconnect and endpoint edits; include a launch with a pending installer target to prove completion is local.
+- Exercise manual equal/lower/newer results, legacy Mandatory true/false, Later, errors/timeouts, rapid taps and retry.
+- Exercise verified download, progress/cancel, interrupted transfer, hash mismatch, TLS/redirect rejection, permission settings, installer cancellation, completed install and process restart.
+- Verify staging/production configuration, metadata/hash, MIME/cache headers, artifact publication ordering and release storage isolation.
+- Regression-check login/token refresh, endpoint settings/401 behavior, scanner broadcasts, transaction selection and fresh quantity validation.
+- Run relevant existing pure-logic tests identified in Task 1.1 and the Android build supported by current repository guidance. Original planned build command (reverify target first):
 
-## Traceability
-
-| Requirement | Tasks |
-|---|---|
-| 1.1-1.4 | 1.1, 1.2 |
-| 1.5-1.6 | 2.1 |
-| 2.1-2.7 | 2.1, 3.1, 3.2, 4.1 |
-| 3.1-3.6 | 2.2, 3.2 |
-| 4.1-4.5 | 3.2 |
-| 5.1-5.7 | 1.1, 1.2, 4.1, 4.2 |
-| 6.1-6.4 | 1.1, 1.2, 2.2 |
-| 7.1-7.3 | 2.2, 3.1 |
-| 8.1-8.2 | 2.1, 3.1 |
-| 9.1-9.3 | 1.1, 1.2, 4.1 |
-| P1-P9 | 2.1, 3.1, 4.2 |
-
-## Build verification
-
-```
+```powershell
 dotnet build Mobile.MAUI/Mobile.MAUI.csproj -f net9.0-android
 ```
 
-No API build/deployment step is required for an OTA mobile-only release. API build/deployment remains part of the normal workflow only when API code itself changes. No test command is listed because no test project covers this feature.
+- **Done when:** device/network/IIS and regression results are recorded before fleet announcement. Do not describe installation as verified from a desktop build alone.
+
+## Deferred scope
+
+Mandatory enforcement, startup/background discovery, pre-login update access, fleet-adoption tracking, silent install, delta updates and non-Android updates are excluded. No API deployment is required for mobile-only releases.

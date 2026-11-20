@@ -1,144 +1,116 @@
 # Requirements — Android Over-The-Air APK Update
 
-**Date:** 2026-10-19
-**Status:** Confirmed
+**Date:** 2026-10-19 (revised 2026-11-19)
+**Status:** Confirmed — user-requested revision
 **Mode:** FEATURE
-**Scope:** `Mobile.MAUI` (Android only) + static release hosting on the client IIS server
-**Related:** None found
+**Scope:** `Mobile.MAUI` (Android only) + static release hosting on client IIS
+**Related:** [design.md](design.md), [tasks.md](tasks.md)
 
-> **Review revision (2026-10-28):** Updated at the user's request to use a fixed IIS-hosted manifest and APK, so mobile-only releases do not require API redeployment. The IIS hostname/path remain deployment configuration decisions.
+## Decision correction — 2026-11-19
 
-## Current-state corrections (2026-10-28)
+At the user's request, operator-initiated, optional updates replace the previously confirmed startup-check and mandatory-gate design. There is no startup discovery, automatic resume discovery, or mandatory enforcement. This supersedes the October startup/blocking decisions; fixed HTTPS IIS hosting and the download/verification/Android installation process remain in scope.
 
-- Polaris operational endpoint initialization is unrelated to OTA discovery. The updater uses a fixed HTTPS manifest URL independent of endpoint settings, so empty `endpoint-settings` does not skip checking and endpoint edits do not change the update host.
-- Both the manifest and APK are hosted on a dedicated client IIS site over trusted HTTPS. Confirm certificate validity and network reachability from pilot/target devices before mandatory rollout.
-- Restoring an older manifest only removes the update block for devices whose installed version is then at/above the advertised version. It does not downgrade a bad APK already installed. Recovery from a broken installed release requires publishing a corrected, same-key-signed APK with a strictly higher `versionCode`.
-- Android `ACTION_VIEW` installer hand-off does not provide a reliable in-process “declined” result. On return/resume, the app must re-check the installed version and remain blocked if it is still below the mandatory target.
-- `Api.CoreWebAPI` is not part of the OTA delivery path; IIS serves both static artifacts. This avoids adding public API actions and prevents mobile-only releases from requiring API deployment.
-- The release manifest and APK SHALL both be hosted on a dedicated HTTPS IIS site/path reachable by target devices. The mobile app SHALL check a fixed manifest URL independent of the configured operational API endpoint. This avoids API changes/deployments for mobile-only releases.
-- IIS static hosting means the update feature adds no anonymous API endpoint. Configure IIS MIME handling, HTTPS certificate, read access, and cache behavior for manifest (revalidate/no-cache) and immutable versioned APK files.
+## Introduction and user stories
 
-### User stories
+Operators receive release announcements from their team and choose when to check and install updates. The app stays usable throughout discovery failures and deferred updates.
 
-- As an operator, I want the app to tell me when a newer mandatory APK is available and guide me through installing it, so I can update at my location without a technician visiting.
-- As a warehouse operator, I need the app to remain usable when the update service is unavailable, while still being blocked after a successful check identifies a mandatory newer release.
-- As a release operator, I need a pilot and a recoverable release process so an invalid mandatory APK does not strand the fleet.
-
-## Introduction
-
-Today, distributing mobile changes to client devices requires manually building an APK and transferring it to a colleague, who must then physically access a device that is frequently in use. This feature lets a deployed device discover, download, and install a newer APK on demand, and prevents use of an outdated build.
-
-The system **prompts**; it does not install silently. Android requires an explicit user confirmation for package installation by non-privileged apps, and the field devices are not MDM-managed. "Required" therefore means *the app refuses to function until the installed version matches the published version* — enforcement is application-level, not OS-level.
-
-Confirmed operating assumptions: the field fleet is Android-only, one physical device touch is possible per device, publishing is manual, and enforcement is a hard block until updated.
+- As an operator, I can tap **Check for updates** on the homepage and see whether a newer build is available.
+- As an operator, I can review release notes, download an update, or choose **Later** without losing access to warehouse work.
+- As a release operator, I can publish a signed APK and artifact-derived manifest independently of API deployment, pilot it, and communicate the release to operators.
 
 ## Glossary
 
-- **Version manifest** — server-published JSON describing the current release (`version`, `versionCode`, `apkUrl`, `sha256`, `releaseNotes`, `mandatory`).
-- **`versionCode`** — Android's monotonically increasing integer build identifier (`ApplicationVersion` in `Mobile.MAUI/Mobile.MAUI.csproj:32`). The authoritative comparison key; the display string is cosmetic.
-- **Installed version code** — the integer package version code reported by Android for the installed app. The implementation must verify the correct MAUI/Android API that exposes it; a display version string is not authoritative.
-- **Mandatory release** — a manifest entry flagged `mandatory: true`; the app blocks until updated.
-- **Guided install** — download plus hand-off to the Android system installer, requiring a user tap.
-- **Unknown-sources gate** — the per-app Android setting "Install unknown apps", which the user must enable once.
-- **Fail open** — when the update check cannot complete, the app proceeds instead of blocking.
+- **Manifest:** IIS-hosted `latest.json` describing the available Android APK.
+- **VersionCode:** monotonically increasing Android integer build identifier; authoritative for comparison.
+- **Display version:** human-readable version shown to operators.
+- **Guided install:** verified APK download followed by Android's explicit installation confirmation.
+- **Pending installation:** a verified target handed to settings/installer whose installed version has not yet been confirmed locally.
+- **Check:** an explicit operator action, including Retry, that fetches the manifest.
 
 ## Requirements
 
 ### 1. Version discovery
 
-- **1.1** The system SHALL expose a fixed HTTPS URL on the client IIS update site returning the current version manifest for Android.
-- **1.2** The manifest SHALL include `versionCode` (integer), `version` (string), `apkUrl`, `sha256`, `releaseNotes`, and `mandatory`.
-- **1.3** IIS SHALL serve the manifest with cache headers that require revalidation/prevent stale manifest use; versioned APK files MAY use long-lived immutable caching.
-- **1.4** The manifest SHALL be replaceable on IIS without rebuilding or redeploying `Api.CoreWebAPI`.
-- **1.5** The mobile app SHALL perform a version check at application start using a fixed, build/deployment-configured update manifest URL independent of `endpoint-settings`; changing operational API endpoint settings SHALL NOT change the update host or trigger an in-session enforcement check.
-- **1.6** WHEN a startup version check fails due to network, server, TLS, or invalid-manifest failure, THEN the app SHALL proceed and SHALL NOT block. If a mandatory gate is already active and a recheck fails after installer return, the app SHALL remain gated with a retry path until a successful check confirms the target is met or a valid manifest removes the requirement.
+- **1.1** IIS SHALL expose a fixed HTTPS manifest URL reachable by target devices.
+- **1.2** The manifest SHALL contain `Version`, `VersionCode`, `ApkUrl`, `Sha256`, and `ReleaseNotes`. `Mandatory` is removed from the active contract. If a legacy manifest contains it, the app SHALL ignore it and SHALL NOT enforce an update.
+- **1.3** IIS SHALL require manifest revalidation/prevent stale use; versioned APKs MAY use immutable caching.
+- **1.4** Manifest/APK publication SHALL require no API rebuild or deployment.
+- **1.5** WHEN the operator taps the Android homepage **Check for updates** button or explicit Retry, THEN the app SHALL check the fixed build/deployment-configured URL, independent of operational endpoint settings.
+- **1.6** WHEN checking fails or times out, THEN the app SHALL report **Unable to check for updates**, offer Retry/dismissal, and keep WMS functionality available. Failure SHALL NOT be reported as up to date.
 
-### 2. Version comparison and enforcement
+### 2. Comparison and operator control
 
-- **2.1** The app SHALL compare installed `versionCode` to manifest `versionCode` numerically.
-- **2.2** WHEN a successful manifest check reports `versionCode` greater than installed `versionCode` AND `mandatory` is `true`, THEN the app SHALL present a non-dismissible update screen and SHALL NOT allow access to any WMS functionality. The block SHALL persist across app restarts until a successful check reports the installed `versionCode` is greater than or equal to the manifest `versionCode`. A startup check failure follows Req 1.6; a failed recheck while returning from installer SHALL retain the active gate.
-- **2.3** WHEN the manifest `versionCode` is greater than the installed `versionCode` AND `mandatory` is `false`, THEN the app SHALL present a dismissible prompt offering Update or Later.
-- **2.4** WHEN the manifest `versionCode` is equal to or lower than the installed `versionCode`, THEN the app SHALL proceed normally with no prompt.
-- **2.5** The app SHALL NOT interrupt an in-progress session to enforce an update; enforcement SHALL occur only at application start or after an explicit user action.
-- **2.6** The enforcement state SHALL be re-evaluated on every application start.
-- **2.7** The release operator SHALL be able to replace the published manifest on IIS without rebuilding or redeploying API code. Reverting it to a lower `versionCode` SHALL remove the block on devices whose installed code is at least that value, but SHALL NOT downgrade installed APKs. Recovery from a defective installed release SHALL publish a corrected APK with a higher `versionCode` and the same signing identity.
+- **2.1** The app SHALL compare installed and advertised `VersionCode` numerically.
+- **2.2** Updates SHALL be optional. No update state SHALL gate the Router, login, or WMS functionality, including when a legacy manifest contains `Mandatory: true`.
+- **2.3** WHEN the advertised code is newer, THEN the app SHALL show installed/latest versions, release notes, **Download update**, and **Later**. Download SHALL start only after explicit confirmation.
+- **2.4** WHEN the advertised code is equal to or lower than installed, THEN the app SHALL explicitly show **You're up to date** and the installed version; it SHALL NOT offer a downgrade.
+- **2.5** App launch, normal resume, navigation, reconnection, and endpoint edits SHALL NOT trigger update discovery. No timer, background polling, or automatic badge check is included.
+- **2.6** WHEN a check/download is active, THEN repeated actions SHALL NOT start concurrent update operations; the UI SHALL show checking/busy state and disable conflicting actions. Later/dismissal SHALL leave the app usable.
+- **2.7** The publisher MAY restore a previous manifest without API deployment. This changes what subsequent manual checks advertise; it SHALL NOT downgrade installed APKs. A defective installed build requires a higher-code APK with the same signing identity.
 
 ### 3. Download and integrity
 
-- **3.1** The app SHALL download the APK to app-private storage.
-- **3.2** The app SHALL compute the SHA-256 of the downloaded file and compare it to the manifest `sha256`.
-- **3.3** WHEN the computed hash does not match, THEN the app SHALL discard the file, report a failure, and SHALL NOT offer installation.
-- **3.4** The app SHALL display download progress and SHALL allow cancellation.
-- **3.5** The app SHALL reject manifest or `apkUrl` requests that are not HTTPS, have untrusted certificates, or redirect from HTTPS to HTTP. Before mandatory rollout, the release operator SHALL verify target-device reachability.
-- **3.6** The app SHALL tolerate a failed or partial download without corrupting existing application state.
+- **3.1** The APK SHALL download to app-private cache.
+- **3.2** Its computed SHA-256 SHALL match the selected manifest's hash before installation is offered.
+- **3.3** WHEN the hash mismatches, THEN the file SHALL be deleted, an error shown, and installation refused.
+- **3.4** Download SHALL show progress and allow cancellation.
+- **3.5** Manifest/APK requests SHALL require trusted HTTPS and reject HTTPS-to-HTTP redirects. Target-device reachability SHALL be verified during the pilot.
+- **3.6** Failed/cancelled downloads SHALL discard partial files and preserve application state and usability.
 
-### 4. Installation hand-off (Android)
+### 4. Android installation
 
-- **4.1** The app SHALL hand the verified APK to the Android system package installer via a `content://` URI.
-- **4.2** The app SHALL verify whether the unknown-sources gate is enabled before attempting installation.
-- **4.3** WHEN the gate is disabled, THEN the app SHALL direct the user to the correct system settings screen and SHALL explain why it is needed.
-- **4.4** WHEN the operator returns to the app without installing the requested APK, THEN the app SHALL re-check the installed version and return to the blocking screen while the mandatory update remains pending. The app SHALL NOT depend on Android returning a reliable decline result from the installer intent.
-- **4.5** The app SHALL NOT attempt silent or privileged installation.
+- **4.1** Only a verified APK SHALL be handed to Android's installer through a FileProvider `content://` URI.
+- **4.2** Installation permission SHALL be checked using OS-version-appropriate behavior.
+- **4.3** WHEN installation permission is disabled, THEN the UI SHALL explain and open the appropriate system settings; return SHALL NOT automatically start installation without operator confirmation.
+- **4.4** After installer hand-off, the app SHALL locally compare installed code with the pending target on return or next launch. It SHALL NOT fetch the manifest automatically. Success SHALL be shown only when installed code is at least the target; otherwise show installation not completed and permit dismissal or explicit retry. Do not depend on a reliable installer decline result.
+- **4.5** No silent or privileged installation SHALL be attempted.
 
-### 5. Publishing and release discipline
+### 5. Publishing
 
-- **5.1** The manifest `versionCode` SHALL be derived from the built APK, not entered independently.
-- **5.2** The manifest `sha256` SHALL be computed from the exact APK being published.
-- **5.3** The release operator SHALL manually increment `ApplicationVersion` for every published release; no automatic increment mechanism is in scope.
-- **5.4** Every published APK SHALL be signed with the same release keystore.
-- **5.5** The release process SHALL support a staging IIS location/manifest that pilot devices can target before fleet-wide release.
-- **5.6** Before publishing, the operator SHALL be able to verify that the APK installs successfully on at least one device and that its `versionCode` and `sha256` match the manifest.
-- **5.7** Publishing SHALL require no more than: build APK, run one documented command that extracts its package version/versionCode, computes its SHA-256, and generates the manifest, then copy the versioned APK and manifest to IIS. No CI/CD pipeline is required. This workflow SHALL NOT include API deployment for mobile-only changes.
+- **5.1** Manifest display version and version code SHALL be extracted from the built APK.
+- **5.2** Manifest SHA-256 SHALL be computed from that exact APK.
+- **5.3** The publisher SHALL manually increase `ApplicationVersion` for each release; no auto-increment feature is included.
+- **5.4** Upgrades SHALL retain the release signing identity.
+- **5.5** A staging IIS manifest/location SHALL support pilot devices.
+- **5.6** A pilot SHALL verify installation, version code, hash, and device reachability before fleet announcement.
+- **5.7** The runbook SHALL cover build, one artifact-to-manifest command, upload immutable APK first and manifest last, pilot, and operator announcement with homepage instructions. There SHALL be no mandatory-flag promotion or API deployment step.
 
 ### 6. Security
 
-- **6.1** The update site SHALL expose only the intended read-only manifest and versioned APK files; this feature SHALL add no anonymous API endpoints.
-- **6.2** The manifest and APK SHALL be served over HTTPS with trusted certificates.
-- **6.3** The system SHALL NOT treat the manifest `sha256` as a trust boundary; installation trust SHALL derive from Android's APK signature verification.
-- **6.4** The feature SHALL NOT weaken existing authentication or authorization for any other endpoint.
+- **6.1** IIS SHALL expose only intended read-only release artifacts, with no directory browsing or new anonymous API endpoint.
+- **6.2** Manifest and APK SHALL use trusted HTTPS.
+- **6.3** SHA-256 is corruption detection; Android APK signature verification remains the installation trust boundary.
+- **6.4** Existing authentication/authorization SHALL remain unchanged.
 
-### 7. Diagnostics
+### 7. Diagnostics and UI
 
-- **7.1** The app SHALL record the outcome of each update check (up-to-date, update available, check failed) locally.
-- **7.2** The app SHALL surface a human-readable reason when an update cannot be completed.
-- **7.3** The app SHALL display the target version and a support contact/instruction on the blocking screen, so a stuck user can escalate without guessing.
+- **7.1** Each explicit check's outcome/time SHALL be recorded locally using non-secret preferences.
+- **7.2** Failures SHALL have readable reasons and explicit retry/dismissal paths.
+- **7.3** Update UI SHALL display installed/target versions and support guidance. **Check for updates** SHALL be an action button, not a toggle or scanner action.
 
 ### 8. Platform scope
 
-- **8.1** The update mechanism SHALL be implemented for Android only.
-- **8.2** On non-Android targets, the update check SHALL be inert and SHALL NOT affect startup.
+- **8.1** Installation is Android only.
+- **8.2** Other targets SHALL omit the Android update action and perform no update work.
 
-### 9. Update-site contract and release recovery
+### 9. Hosting and recovery
 
-- **9.1** The update service SHALL request a fixed HTTPS manifest URL supplied by non-secret mobile build/deployment configuration independently of operational API endpoint settings.
-- **9.2** The manifest SHALL contain an absolute HTTPS URL to a versioned APK hosted on the IIS update site. Both manifest and APK SHALL be available from that site.
-- **9.3** The publishing instructions SHALL distinguish manifest rollback (unblock compatible installed versions) from APK repair (publish a higher-version corrected APK signed by the same release key).
+- **9.1** Fixed manifest configuration SHALL be independent of `endpoint-settings`, Polaris defaults, and operational API configuration.
+- **9.2** `ApkUrl` SHALL be an absolute HTTPS URL to a versioned APK on the intended IIS update site.
+- **9.3** Runbook recovery SHALL distinguish changing the advertised release from repairing an already-installed APK with a higher-code same-key build.
 
-## In Scope
+## Scope and preservation
 
-- Fixed HTTPS static hosting of manifest and APK on client IIS; no `Api.CoreWebAPI` changes are required for a mobile-only release.
-- Native download, hash verification, and installer hand-off in `Mobile.MAUI` (Android).
-- Start-up enforcement UI in the Blazor Hybrid layer.
-- Manifest generation from the built APK artifact and publication to IIS.
+In scope: Android homepage action, optional update UI, dedicated update service, integrity verification, Android installer hand-off, static IIS hosting, manifest generation, and release instructions.
 
-## Out of Scope
+Out of scope: startup checks, mandatory enforcement, background discovery, pre-login update action, silent installation, MDM, delta updates, non-Android updates, in-app downgrade, publishing admin UI, and fleet-adoption tracking. Homepage-only access means an old build unable to log in may need manual APK distribution; pre-login access can be separately planned if needed.
 
-- Silent, OS-level, or forced installation (requires device-owner or MDM).
-- Delta/patch/incremental updates.
-- iOS, MacCatalyst, and Windows update paths.
-- MDM enrolment, device provisioning, or fleet management.
-- In-app rollback to a previous version.
-- An admin UI for publishing releases.
-- Changing `usesCleartextTraffic` or the general endpoint protocol policy.
-
-## Preservation Requirements
-
-- **P1** Existing login, authentication, and token-refresh behavior SHALL be unchanged (`Components/Pages/Login/Login.razor.cs:27`, `Services/JWTAuthStateProvider.cs`).
-- **P2** The `endpoint-settings` SecureStorage contract and `ClientEndpointVM` shape SHALL remain backward compatible (`ViewModel/ClientEndpointVM.cs`, `Components/Pages/Administrator/EditEndpointDialog.razor.cs:37`).
-- **P3** `ApiClientService` behavior, including its 401 handling (`Services/ApiClientService.cs:76-80`), SHALL be unchanged; the update service SHALL NOT reuse it.
-- **P4** The existing scanner broadcast handling SHALL be unaffected (`Platforms/Android/MainActivity.cs:23-41`, `Platforms/Android/Helper/ScanReceiver.cs`).
-- **P5** All existing API routes and their authentication requirements SHALL remain unchanged.
-- **P6** App startup SHALL proceed within the configured bounded update-check timeout when the update site is unreachable.
-- **P7** Update checking SHALL use the fixed update URL regardless of saved operational endpoint settings or Polaris default initialization; startup ordering SHALL not depend on `CleanLayout` being rendered before the update gate.
-- **P8** Recent scan-first transaction selection, fresh quantity validation, and other existing mobile/API operational behaviors SHALL remain unchanged by the updater.
-- **P9** Publishing a mobile-only release SHALL NOT require rebuilding or redeploying `Api.CoreWebAPI`.
+- **P1** Preserve login, authentication, and token refresh.
+- **P2** Preserve `endpoint-settings` and `ClientEndpointVM` compatibility.
+- **P3** Preserve `ApiClientService`, including 401 behavior; the updater uses its own HTTP client.
+- **P4** Preserve scanner broadcasts and scanning workflows.
+- **P5** Preserve existing API routes/authentication.
+- **P6** Startup SHALL have no OTA network dependency or update-check timeout delay.
+- **P7** Preserve routing/layout initialization; do not add a root update gate.
+- **P8** Preserve scan-first transaction selection, fresh quantity validation, and other operational workflows.
+- **P9** Mobile-only release publication SHALL require no API deployment.
