@@ -16,6 +16,32 @@ namespace Integration.NS.Tests.ViewModels;
 /// </summary>
 public class TransferOrderLineVMPackableQuantityTests
 {
+    [Fact]
+    public void Committed_quantity_matches_netsuite_box30_example_without_changing_plan()
+    {
+        var line = Line(lineQuantity: 30, uomRate: 30, quantityAlreadyShipped: 1);
+        line.LineQuantityCommitted = 29.0001m;
+
+        Assert.Equal(0.96667m, line.DisplayCommittedQuantity);
+        Assert.Equal(29m / 30m, line.PackableQuantity);
+
+        line.LineQuantityCommitted = 0;
+        Assert.Equal(0m, line.DisplayCommittedQuantity);
+        Assert.Equal(29m / 30m, line.PackableQuantity);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Committed_quantity_uses_one_to_one_for_base_or_invalid_rate(int rate)
+    {
+        var line = Line(lineQuantity: 50, uomRate: rate);
+        line.LineQuantityCommitted = 15m;
+
+        Assert.Equal(15m, line.DisplayCommittedQuantity);
+    }
+
     private static TransferOrderLineVM Line(
         decimal lineQuantity,
         decimal uomRate,

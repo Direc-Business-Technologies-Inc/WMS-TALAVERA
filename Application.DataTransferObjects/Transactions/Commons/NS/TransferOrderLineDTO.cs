@@ -4,6 +4,9 @@ namespace Application.DataTransferObjects.Transactions.Commons.NS;
 
 public class TransferOrderLineDTO : TransactionDTO
 {
+    // Transaction-line commitment in stock units, not location inventory commitment.
+    public decimal LineQuantityCommitted { get; set; }
+
     public int TransferCategory { get; set; }
 
     public int NetsuiteFromLocationInternalId { get; set; }

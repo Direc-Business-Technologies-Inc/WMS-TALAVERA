@@ -174,6 +174,7 @@ public partial class TransferOrderItemView : IAsyncDisposable
                     LocationItemQuantityAvailableGood = line.LocationItemQuantityAvailableGood,
 
                     LineQuantity = line.LineQuantity,
+                    LineQuantityCommitted = line.LineQuantityCommitted,
                     LineQuantityPacked = line.LineQuantityPacked,
                     LineQuantityBackOrdered = line.LineQuantityBackOrdered,
 
@@ -227,6 +228,7 @@ public partial class TransferOrderItemView : IAsyncDisposable
 
 
                     LineQuantity = line.LineQuantity,
+                    LineQuantityCommitted = line.LineQuantityCommitted,
                     LineQuantityPacked = line.LineQuantityPacked,
 
                     IsClosed = line.IsClosed,
@@ -273,6 +275,7 @@ public partial class TransferOrderItemView : IAsyncDisposable
                     NetsuiteMaterialVendorAssignedBin = line.NetsuiteMaterialVendorAssignedBin,
 
                     LineQuantity = line.LineQuantity,
+                    LineQuantityCommitted = line.LineQuantityCommitted,
                     LineQuantityPacked = line.LineQuantityPacked,
                     LineQuantityBackOrdered = line.LineQuantityBackOrdered,
 

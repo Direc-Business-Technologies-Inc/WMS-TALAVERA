@@ -2,6 +2,12 @@
 
 public class TransferOrderLineVM : TransactionVM
 {
+    // NetSuite transactionline.quantitycommitted is in stock units.
+    public decimal LineQuantityCommitted { get; set; }
+
+    public decimal DisplayCommittedQuantity =>
+        LineQuantityCommitted / (UoMRate > 0 ? UoMRate : 1m);
+
     public int NetsuiteFromLocationInternalId { get; set; }
     public int NetsuiteToLocationInternalId { get; set; }
 

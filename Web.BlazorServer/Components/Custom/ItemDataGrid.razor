@@ -1,7 +1,7 @@
 ﻿@using Web.BlazorServer.ViewModels.Others
 @inherits BaseComponent
 
-<AppDataGrid TItem="ItemsVM" @ref="@DataGrid" Id="@Id" GridSettings="@DataGridSettings" @bind-GridSettingsLoaded="@GridSettingsLoaded" ActionName="@ActionGetItems" DataGetter="@LoadDataAsync">
+<AppDataGrid @key="(LocationId, SubsidiaryId)" TItem="ItemsVM" @ref="@DataGrid" Id="@Id" GridSettings="@DataGridSettings" @bind-GridSettingsLoaded="@GridSettingsLoaded" ActionName="@ActionGetItems" PrepareIntent="@PrepareItemIntent" DataGetter="@LoadDataAsync">
     <HeaderTemplate>
         <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Gap="8px">
             <!-- Search -->

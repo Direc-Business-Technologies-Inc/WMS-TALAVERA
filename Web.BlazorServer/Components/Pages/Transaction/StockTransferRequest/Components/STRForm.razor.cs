@@ -338,9 +338,9 @@ public partial class STRForm
         return true;
     }
 
-    async Task<(IEnumerable<ItemUnitVM>, int)> ItemUnitProvider(int itemId, DataGridIntent intent)
+    async Task<(IEnumerable<ItemUnitVM>, int)> ItemUnitProvider(int itemId, DataGridIntent intent, CancellationToken ct = default)
     {
-        var result = await ItemsHandler.GetItemUnits(itemId, intent);
+        var result = await ItemsHandler.GetItemUnits(itemId, intent, ct);
 
         return result;
     }
