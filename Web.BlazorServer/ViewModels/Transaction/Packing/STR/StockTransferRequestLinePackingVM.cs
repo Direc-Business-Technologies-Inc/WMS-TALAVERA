@@ -8,6 +8,7 @@ public class StockTransferRequestLinePackingVM
     public string Warehouse { get; set; } = string.Empty;
     public decimal QuantityAvailable { get; set; }
     public decimal QuantityPlanned { get; set; }
+    public decimal QuantityCommitted { get; set; }
     public decimal QuantityReceived { get; set; }
     public decimal QuantityBackOrdered { get; set; }
     public string IsClosed { get; set; } = string.Empty;
