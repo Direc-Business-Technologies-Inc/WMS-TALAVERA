@@ -24,6 +24,7 @@ public class ItemReceiptLinePackingVM
     public decimal QuantityAvailable { get; set; }
 
     public decimal QuantityPlanned { get; set; }
+    public decimal QuantityCommitted { get; set; }
     public decimal QuantityBackOrdered { get; set; }
     public decimal QuantityOpen { get; set; }
     public decimal QuantityReceived { get; set; }

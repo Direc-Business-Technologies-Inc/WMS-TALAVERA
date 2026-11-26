@@ -100,6 +100,7 @@ public class ItemReceiptPackingHandler(ISender sender) : IItemReceiptPackingHand
             Location = dto.LocationName,
             QuantityAvailable = dto.LocationItemQuantityAvailable,
             QuantityPlanned = quantityPlanned,
+            QuantityCommitted = dto.LineQuantityCommitted / (dto.UoMRate > 0 ? dto.UoMRate : 1m),
             QuantityBackOrdered = quantityBackOrdered,
             QuantityOpen = quantityOpen,
             QuantityReceived = quantityPacked
