@@ -26,6 +26,9 @@ public class CachedSupplierReturnIntegration(
     public Task<IReadOnlyList<SupplierReturnDataGridDTO>> GetBulkFulfillmentReturnsAsync(int bulkId, IReadOnlyList<int> allowedSubsidiaries, CancellationToken ct = default)
         => inner.GetBulkFulfillmentReturnsAsync(bulkId, allowedSubsidiaries, ct);
 
+    public Task<bool> RetryBulkFulfillmentAsync(int bulkId, IReadOnlyList<int> allowedSubsidiaries, CancellationToken ct = default)
+        => inner.RetryBulkFulfillmentAsync(bulkId, allowedSubsidiaries, ct);
+
     public Task<(IEnumerable<SupplierReturnDataGridDTO> Data, int Count)> GetReturnsDataGridAsync(DataGridIntent intent)
         => cache.GetOrAddAsync(EntityName, nameof(GetReturnsDataGridAsync), intent,
             () => inner.GetReturnsDataGridAsync(intent));

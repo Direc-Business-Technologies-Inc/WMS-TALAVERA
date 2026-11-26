@@ -14,6 +14,7 @@ public interface ISupplierReturnIntegration
     Task<BulkFulfillmentResultDTO> SubmitBulkFulfillmentAsync(SubmitBulkFulfillmentDTO data, IReadOnlyList<int> allowedSubsidiaries, CancellationToken ct = default);
     Task<(IEnumerable<BulkFulfillmentStatusDTO> Data, int Count)> GetBulkFulfillmentStatusesAsync(DataGridIntent intent, IReadOnlyList<int> allowedSubsidiaries, CancellationToken ct = default);
     Task<IReadOnlyList<SupplierReturnDataGridDTO>> GetBulkFulfillmentReturnsAsync(int bulkId, IReadOnlyList<int> allowedSubsidiaries, CancellationToken ct = default);
+    Task<bool> RetryBulkFulfillmentAsync(int bulkId, IReadOnlyList<int> allowedSubsidiaries, CancellationToken ct = default);
     Task<(IEnumerable<SupplierReturnDataGridDTO> Data, int Count)> GetReturnsDataGridAsync(DataGridIntent intent);
     Task<(IEnumerable<ReturnCategoryDTO> Data, int Count)> GetReturnCategories(DataGridIntent intent);
     Task<(IEnumerable<ReturnStatusDTO> Data, int Count)> GetReturnStatuses(DataGridIntent intent);

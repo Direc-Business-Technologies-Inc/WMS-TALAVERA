@@ -36,18 +36,47 @@
         </RadzenDataGrid>
     </div>
     <div class="rts-bulk-confirmation-actions">
+        @if (ReadOnly && CanRetry)
+        {
+            <RadzenButton Text="Retry" ButtonStyle="ButtonStyle.Primary" Disabled="@Retrying" Click="RetryAsync" />
+        }
         <RadzenButton Text="@(ReadOnly ? "Close" : "Cancel")" ButtonStyle="ButtonStyle.Light" Click="@(() => DialogService.Close(false))" />
         @if (!ReadOnly)
         {
             <RadzenButton Text="Submit Request" ButtonStyle="ButtonStyle.Success" Disabled="@(Rows.Select(row => row.Id).Distinct().Count() < 2)" Click="OpenSubmitConfirmation" />
         }
     </div>
+    @if (!string.IsNullOrEmpty(RetryError))
+    {
+        <p class="rz-text-danger">@RetryError</p>
+    }
 </div>
 
 @code {
     [Parameter] public IReadOnlyList<SupplierReturnDataGridVM> Rows { get; set; } = [];
     [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public bool CanRetry { get; set; }
+    [Parameter] public Func<Task<bool>>? Retry { get; set; }
+    bool Retrying;
+    string? RetryError;
+
+    async Task RetryAsync()
+    {
+        if (Retrying || Retry is null) return;
+        Retrying = true;
+        RetryError = null;
+        try
+        {
+            if (await Retry()) DialogService.Close(true);
+            else RetryError = "This bulk fulfillment request is no longer failed or is not accessible. Refresh the list.";
+        }
+        catch (Exception)
+        {
+            RetryError = "Retry failed. Refresh the list and try again.";
+        }
+        finally { Retrying = false; }
+    }
     string SearchText = string.Empty;
     string Memo = string.Empty;
 

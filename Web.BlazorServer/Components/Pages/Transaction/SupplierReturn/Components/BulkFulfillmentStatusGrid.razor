@@ -54,7 +54,15 @@
             builder.OpenComponent<BulkFulfillConfirmation>(0);
             builder.AddAttribute(1, nameof(BulkFulfillConfirmation.Rows), rows);
             builder.AddAttribute(2, nameof(BulkFulfillConfirmation.ReadOnly), true);
-            builder.AddAttribute(3, nameof(BulkFulfillConfirmation.ErrorMessage), request.ErrorMessage);
+             builder.AddAttribute(3, nameof(BulkFulfillConfirmation.ErrorMessage), request.ErrorMessage);
+            builder.AddAttribute(4, nameof(BulkFulfillConfirmation.Retry), (Func<Task<bool>>)(async () =>
+                {
+                    var retried = await ReturnHandler.RetryBulkFulfillmentAsync(request.Id);
+                    if (retried) await Grid.Reload();
+                    return retried;
+                }));
+            builder.AddAttribute(5, nameof(BulkFulfillConfirmation.CanRetry),
+                string.Equals(request.Status, "Failed", StringComparison.OrdinalIgnoreCase));
             builder.CloseComponent();
         }, new() { Width = "700px" });
     }

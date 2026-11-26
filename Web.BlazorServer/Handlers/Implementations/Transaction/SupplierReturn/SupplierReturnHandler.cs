@@ -62,6 +62,16 @@ public class SupplierReturnHandler(
         catch (JsonException) { return []; }
     }
 
+    public async Task<bool> RetryBulkFulfillmentAsync(int bulkId)
+    {
+        if (!authService.IsAuthenticated() || !(await authorizationService.AuthorizeAsync(
+            authService.CurrentUser, null, "permission.OSRN.CREATE")).Succeeded)
+            throw new UnauthorizedAccessException("You do not have permission to retry bulk fulfillment requests.");
+        var subsidiaries = AllowedSubsidiaries();
+        if (bulkId <= 0 || subsidiaries.Length == 0 || subsidiaries.Any(id => id <= 0)) return false;
+        return await sender.Send(new RetryBulkFulfillmentCmd(bulkId, subsidiaries));
+    }
+
     public async Task<bool> CreateSupplierReturnAsync(SupplierReturnVM data)
     {
         var dto = data.Adapt<SupplierReturnDTO>();

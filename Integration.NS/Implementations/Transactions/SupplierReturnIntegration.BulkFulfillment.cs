@@ -14,6 +14,29 @@ namespace Integration.NS.Implementations.Transactions;
 
 public partial class SupplierReturnIntegration
 {
+    public async Task<bool> RetryBulkFulfillmentAsync(int bulkId, IReadOnlyList<int> allowedSubsidiaries, CancellationToken ct = default)
+    {
+        if (bulkId <= 0 || allowedSubsidiaries.Count == 0 || allowedSubsidiaries.Any(id => id <= 0)) return false;
+        var query = builderFactory.Create()
+            .Select(("bf.custrecord_bf_status", "Status"))
+            .From("customrecord_bulk_fulfillment bf")
+            .WithFilters(DataGridFilterUtilities.Equal("bf.id", bulkId),
+                DataGridFilterUtilities.In("bf.custrecord_bf_subsidiary", allowedSubsidiaries.ToArray()))
+            .Build();
+        var result = await netsuiteService.ExecuteSuiteQLQuery<BulkFulfillmentRetryStatus>(query.Query, limit: 1, ct: ct);
+        if (result.items.FirstOrDefault()?.Status != 3) return false;
+
+        await netsuiteService.MakeRequest<object>(
+            $"{netsuiteService.GetRestAPIURI}/record/v1/customrecord_bulk_fulfillment/{bulkId}",
+            "{\"custrecord_bf_status\":{\"id\":\"1\"}}", HttpMethod.Patch, ct: ct);
+        return true;
+    }
+
+    private sealed class BulkFulfillmentRetryStatus
+    {
+        public int Status { get; set; }
+    }
+
     public async Task<(IEnumerable<BulkFulfillmentStatusDTO> Data, int Count)> GetBulkFulfillmentStatusesAsync(
         DataGridIntent intent, IReadOnlyList<int> allowedSubsidiaries, CancellationToken ct = default)
     {
