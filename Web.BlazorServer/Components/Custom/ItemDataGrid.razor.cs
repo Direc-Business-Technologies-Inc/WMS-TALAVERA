@@ -28,7 +28,8 @@ partial class ItemDataGrid : IAsyncDisposable
     private readonly string ActionGetItems = "Get Items List";
     private List<ItemsVM> SelectedItems { get; set; } = [];
     private string? SearchText { get; set; }
-    private CancellationTokenSource? _loadCts;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _disposed;
     private CancellationTokenSource? _searchDebounce;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -42,95 +43,47 @@ partial class ItemDataGrid : IAsyncDisposable
 
     async Task<DataGridResultVM<ItemsVM>> LoadDataAsync(DataGridIntent intent)
     {
-        // A new load supersedes any in-flight one; disposing the component
-        // (navigation away) cancels the current load so the underlying
-        // NetSuite HTTP request is aborted (Req 3.1).
-        _loadCts?.Cancel();
-        _loadCts?.Dispose();
-        _loadCts = new CancellationTokenSource();
-        var ct = _loadCts.Token;
-
-        DataGridResultVM<ItemsVM> cancelled() =>
-            DataGridResultVM<ItemsVM>.New(Enumerable.Empty<ItemsVM>(), 0);
-
-        try
+        if (_disposed) throw new OperationCanceledException();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(intent.CancellationToken, _lifetime.Token);
+        var ct = cancellation.Token;
+        intent = intent.Snapshot();
+        intent.CancellationToken = ct;
+        var location = LocationId;
+        var subsidiary = SubsidiaryId;
+        var action = await AppActionFactory.RunAsync(async () =>
         {
-            var action = await AppActionFactory.RunAsync(async () =>
-            {
-                AppBusyService.SetBusy(ActionGetItems, true);
-
-            var filters = new List<AppFilterDescriptor>();
-
-            if (!string.IsNullOrWhiteSpace(SearchText))
-            {
-                var searchFilter = new AppFilterDescriptor
-                {
-                    LogicalOperator = LogicalOperatorEnum.OR,
-                    Filters =
-                    [
-                        new AppFilterDescriptor
-                    {
-                        Property = nameof(ItemsVM.ItemNumber),
-                        Value = SearchText,
-                        FilterValueType = FilterValueTypeEnum.String,
-                        ComparisonOperator = ComparisonOperatorEnum.Contains
-                    },
-                    new AppFilterDescriptor
-                    {
-                        Property = nameof(ItemsVM.Name),
-                        Value = SearchText,
-                        FilterValueType = FilterValueTypeEnum.String,
-                        ComparisonOperator = ComparisonOperatorEnum.Contains
-                    },
-                    new AppFilterDescriptor
-                    {
-                        Property = nameof(ItemsVM.Description),
-                        Value = SearchText,
-                        FilterValueType = FilterValueTypeEnum.String,
-                        ComparisonOperator = ComparisonOperatorEnum.Contains
-                    }
-                    ]
-                };
-
-                filters.Add(searchFilter);
-            }
-
-            if (Filters.Count > 0)
-            {
-                filters.AddRange(Filters);
-            }
-
-            intent.Filters = filters;
-
-            var response = LocationId is null
-                ? await ItemsHandler.GetItemsDataGridAsync(intent, ct)
-                : await ItemsHandler.GetItemsAtLocationDataGridAsync(
-                    intent,
-                    (int)LocationId,
-                    SubsidiaryId,
-                    ct);
-
             ct.ThrowIfCancellationRequested();
-
+            var response = location is null
+                ? await ItemsHandler.GetItemsDataGridAsync(intent, ct)
+                : await ItemsHandler.GetItemsAtLocationDataGridAsync(intent, location.Value, subsidiary, ct);
+            ct.ThrowIfCancellationRequested();
             return response;
+        }, AppActionOptionPresets.BackgroundRead(ActionGetItems));
 
-        }, AppActionOptionPresets.Loading(ActionGetItems));
-
-        AppBusyService.SetBusy(ActionGetItems, false);
-
-        // Cancelled/failed loads resolve silently with empty data (Req 3.3, 5.2):
-        // the factory marks cancellations with no error UI.
-        if (!action.IsSuccess)
-            return cancelled();
-
-        return DataGridResultVM<ItemsVM>.New(
-            action.Result.Data ?? [],
-            action.Result.Count);
+        ct.ThrowIfCancellationRequested();
+        action.ThrowIfUnsuccessful();
+        return DataGridResultVM<ItemsVM>.New(action.Result.Data ?? [], action.Result.Count);
     }
-    catch (OperationCanceledException)
+
+    private void PrepareItemIntent(DataGridIntent intent)
     {
-        return cancelled();
-    }
+        var searchText = SearchText;
+        if (!string.IsNullOrWhiteSpace(searchText))
+        {
+            intent.Filters.Add(new AppFilterDescriptor
+            {
+                LogicalOperator = LogicalOperatorEnum.OR,
+                Filters = new[] { nameof(ItemsVM.ItemNumber), nameof(ItemsVM.Name), nameof(ItemsVM.Description) }
+                    .Select(property => new AppFilterDescriptor
+                {
+                    Property = property,
+                    Value = searchText,
+                    FilterValueType = FilterValueTypeEnum.String,
+                    ComparisonOperator = ComparisonOperatorEnum.Contains
+                }).ToList()
+            });
+        }
+        intent.Filters.AddRange(new DataGridIntent { Filters = Filters }.Snapshot().Filters);
     }
 
     // RadzenTextBox splats unmatched attributes straight onto its <input>, so
@@ -197,11 +150,7 @@ partial class ItemDataGrid : IAsyncDisposable
     {
         SearchText = SearchText?.Trim();
 
-        // ReloadDataAsync (AppDataGrid.razor.cs) calls DataGetter directly and
-        // therefore bypasses the IsBusy drop guard at AppDataGrid.razor.cs:108-112.
-        // Reload() does not, so a search issued while the previous query is
-        // still in flight would be silently discarded. Supersede is handled by
-        // _loadCts instead.
+        // The shared grid owns supersession and cancels its previous intent.
         await DataGrid.ReloadDataAsync();
     }
 
@@ -278,12 +227,13 @@ partial class ItemDataGrid : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_disposed) return;
+        _disposed = true;
         _searchDebounce?.Cancel();
         _searchDebounce?.Dispose();
         _searchDebounce = null;
-        _loadCts?.Cancel();
-        _loadCts?.Dispose();
-        _loadCts = null;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         GC.SuppressFinalize(this);
         await Task.CompletedTask;
     }

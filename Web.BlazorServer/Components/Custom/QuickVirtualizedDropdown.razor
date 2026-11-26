@@ -30,7 +30,7 @@
         }
     </FooterTemplate>
     <EmptyTemplate>
-        @if (ShowEmptyTemplate)
+        @if (LoadError is null && ShowEmptyTemplate)
         {
             if (EmptyTemplate is not null)
             {
@@ -43,3 +43,10 @@
         }
     </EmptyTemplate>
 </RadzenDropDown>
+@if (Visible && LoadError is not null)
+{
+    <div role="alert" class="rz-color-danger">
+        @LoadError
+        <RadzenButton Text="Retry" Icon="refresh" Size="ButtonSize.Small" Disabled="@(IsBusy || Disabled || ReadOnly)" Click="@RetryAsync" />
+    </div>
+}

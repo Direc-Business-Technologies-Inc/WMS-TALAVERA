@@ -19,17 +19,19 @@ public sealed class CountingNetSuiteClient : INetSuiteApiClientService
     private int _executeSuiteQlCalls;
 
     public int ExecuteSuiteQlCalls => Volatile.Read(ref _executeSuiteQlCalls);
+    public Func<string, CancellationToken, Task>? BeforeQuery { get; set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public Task<NetSuiteResponse<T>> ExecuteSuiteQLQuery<T>(string query, int? limit = null, int? offset = null, CancellationToken ct = default)
+    public async Task<NetSuiteResponse<T>> ExecuteSuiteQLQuery<T>(string query, int? limit = null, int? offset = null, CancellationToken ct = default)
     {
         Interlocked.Increment(ref _executeSuiteQlCalls);
-        return Task.FromResult(new NetSuiteResponse<T>
+        if (BeforeQuery is not null) await BeforeQuery(query, ct);
+        return new NetSuiteResponse<T>
         {
             items = new List<T>(),
             totalResults = 0
-        });
+        };
     }
 
     public Task<IEnumerable<T>?> NetsuiteQuery<T>(

@@ -4,6 +4,16 @@ namespace Web.BlazorServer.Defaults;
 
 public class AppActionOptionPresets
 {
+    // The caller owns recoverable read feedback and, optionally, generation-aware busy state.
+    public static AppActionFactoryOptions BackgroundRead(string actionName, bool showLoadingIndicator = true) => new()
+    {
+        ActionName = actionName,
+        ShowLoadingIndicator = showLoadingIndicator,
+        ShowConfirmationDialog = false,
+        ShowToastOnSuccess = false,
+        ShowToastOnFailure = false
+    };
+
     public static AppActionFactoryOptions Loading(string actionName) => new()
     {
         ActionName = actionName,

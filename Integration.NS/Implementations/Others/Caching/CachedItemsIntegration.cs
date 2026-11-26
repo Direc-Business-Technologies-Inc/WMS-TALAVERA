@@ -16,12 +16,24 @@ public class CachedItemsIntegration(
     public const string EntityName = "Items";
 
     public Task<(IEnumerable<ItemsDTO> Data, int Count)> GetItemsDataGridAsync(DataGridIntent intent, CancellationToken ct = default)
-        => cache.GetOrAddAsync(EntityName, nameof(GetItemsDataGridAsync), intent,
-            () => inner.GetItemsDataGridAsync(intent, ct), ct);
+        => ReadAsync(nameof(GetItemsDataGridAsync), intent, inner.GetItemsDataGridAsync, ct);
 
     public Task<(IEnumerable<ItemsDTO> Data, int Count)> GetItemsByLocationDataGridAsync(DataGridIntent intent, int location, int? subsidiary = null, CancellationToken ct = default)
-        => cache.GetOrAddAsync(EntityName, nameof(GetItemsByLocationDataGridAsync), intent,
-            () => inner.GetItemsByLocationDataGridAsync(intent, location, subsidiary, ct), ct, location, subsidiary);
+        => ReadAsync(nameof(GetItemsByLocationDataGridAsync), intent,
+            (snapshot, sharedCt) => inner.GetItemsByLocationDataGridAsync(snapshot, location, subsidiary, sharedCt),
+            ct, location, subsidiary);
+
+    private Task<T> ReadAsync<T>(string method, DataGridIntent intent,
+        Func<DataGridIntent, CancellationToken, Task<T>> factory, CancellationToken ct, params object?[] scalars)
+    {
+        var snapshot = intent.Snapshot();
+        return cache.ReadAsync(EntityName, method, snapshot, sharedCt =>
+        {
+            var upstream = snapshot.Snapshot();
+            upstream.CancellationToken = sharedCt;
+            return factory(upstream, sharedCt);
+        }, ct, true, scalars);
+    }
 
     public Task<(IEnumerable<ItemUnitDTO> Data, int Count)> GetItemUnits(ItemsDTO itemId, DataGridIntent intent, CancellationToken ct = default)
         => inner.GetItemUnits(itemId, intent, ct);

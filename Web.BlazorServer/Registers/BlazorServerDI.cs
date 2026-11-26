@@ -15,6 +15,8 @@ public static class BlazorServerDI
         services.TryAddScoped<IAppActionFactory, AppActionFactory>();
         services.TryAddScoped<IBusyService, BusyService>();
         services.TryAddScoped<IToastService, ToastService>();
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.TryAddScoped<IBackgroundReadFeedback, BackgroundReadFeedback>();
         services.TryAddScoped<IGridSettingsService, GridSettingsService>();
         services.TryAddScoped<IBusyDialogService, BusyDialogService>();
 

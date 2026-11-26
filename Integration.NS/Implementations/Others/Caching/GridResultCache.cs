@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
 using Shared.Entities;
 using Shared.Services.Repository;
+using Microsoft.Extensions.Logging;
+using Integration.NS.Exceptions;
 
 namespace Integration.NS.Implementations.Others.Caching;
 
@@ -115,15 +117,18 @@ public sealed class GridResultCache
     private readonly GridCacheStore _store;
     private readonly IHttpContextAccessor? _accessor;
     private readonly ICurrentUserService? _currentUser;
+    private readonly ILogger<GridResultCache>? _logger;
 
     public GridResultCache(
         GridCacheStore store,
         IHttpContextAccessor? accessor,
-        ICurrentUserService? currentUser)
+        ICurrentUserService? currentUser,
+        ILogger<GridResultCache>? logger = null)
     {
         _store = store;
         _accessor = accessor;
         _currentUser = currentUser;
+        _logger = logger;
     }
 
     /// <summary>
@@ -147,11 +152,18 @@ public sealed class GridResultCache
         bool cacheCompleted = true, params object?[] scalars)
     {
         ct.ThrowIfCancellationRequested();
-        if (!TryGetUserScope(out var scope)) return factory(ct);
+        if (!TryGetUserScope(out var scope))
+        {
+            _logger?.LogInformation("NetSuite cache {Entity}/{Operation}: identity bypass", entity, method);
+            return factory(ct);
+        }
         var key = $"{BuildKey(entity, method, scope, intent, scalars)}:{_store.GenerationFor(entity)}";
         if (cacheCompleted && intent?.ReadPolicy != GridReadPolicy.Fresh &&
             _store.Cache.TryGetValue(key, out CachedGridValue<T>? cached) && cached is not null)
+        {
+            _logger?.LogInformation("NetSuite cache {Entity}/{Operation}: hit", entity, method);
             return Task.FromResult(cached.Value);
+        }
 
         var flightKey = $"{key}:{intent?.ReadPolicy ?? GridReadPolicy.Normal}:{typeof(T).FullName}";
         Flight<T> flight;
@@ -160,13 +172,21 @@ public sealed class GridResultCache
             if (cacheCompleted && intent?.ReadPolicy != GridReadPolicy.Fresh &&
                 _store.Cache.TryGetValue(key, out CachedGridValue<T>? completed) && completed is not null)
                 return Task.FromResult(completed.Value);
-            if (_store.Flights.TryGetValue(flightKey, out var existing)) flight = (Flight<T>)existing;
+            if (_store.Flights.TryGetValue(flightKey, out var existing))
+            {
+                flight = (Flight<T>)existing;
+                _logger?.LogInformation("NetSuite cache {Entity}/{Operation}: joined flight {ReadId}", entity, method, flight.ReadId);
+            }
             else
             {
                 flight = new Flight<T>();
                 flight.Sequence = Interlocked.Increment(ref _store.ReadSequence);
+                _logger?.LogInformation("NetSuite cache {Entity}/{Operation}: {CacheOutcome}; read {ReadId}; process {ProcessId}; build {Build}",
+                    entity, method, intent?.ReadPolicy == GridReadPolicy.Fresh ? "fresh bypass" : cacheCompleted ? "miss" : "in-flight only",
+                    flight.ReadId, Environment.ProcessId,
+                    System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(GridResultCache).Assembly)?.InformationalVersion);
                 _store.Flights.Add(flightKey, flight);
-                flight.Task = ExecuteFlightAsync(flightKey, key, flight, factory, cacheCompleted);
+                flight.Task = ExecuteFlightAsync(flightKey, key, flight, factory, cacheCompleted, entity, method);
             }
             ++flight.Waiters;
         }
@@ -179,12 +199,17 @@ public sealed class GridResultCache
         public Task<T> Task { get; set; } = null!;
         public int Waiters;
         public long Sequence;
+        public string ReadId { get; } = Guid.NewGuid().ToString("N");
     }
 
     private async Task<T> ExecuteFlightAsync<T>(string flightKey, string key, Flight<T> flight,
-        Func<CancellationToken, Task<T>> factory, bool cacheCompleted)
+        Func<CancellationToken, Task<T>> factory, bool cacheCompleted, string entity, string method)
     {
         await Task.Yield(); // Register the first waiter before a synchronous factory can finish.
+        using var logScope = _logger?.BeginScope(new Dictionary<string, object>
+        {
+            ["NetSuiteReadId"] = flight.ReadId, ["ReadEntity"] = entity, ["ReadOperation"] = method
+        });
         try
         {
             flight.Cancellation.Token.ThrowIfCancellationRequested();
@@ -203,7 +228,22 @@ public sealed class GridResultCache
                     }
                 }
             }
+            _logger?.LogInformation("NetSuite read {ReadId}: succeeded", flight.ReadId);
             return value;
+        }
+        catch (Exception ex)
+        {
+            var outcome = ex is GridAdmissionBusyException ? "admission busy"
+                : ex is OperationCanceledException && flight.Cancellation.IsCancellationRequested ? "caller cancellation"
+                : ex is OperationCanceledException or TimeoutException ? "upstream timeout"
+                : ex is NetSuiteTransientException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } ? "upstream 429"
+                : ex is NetSuiteTransientException { StatusCode: System.Net.HttpStatusCode.RequestTimeout } ? "upstream timeout"
+                : ex is NetSuiteTransientException { InnerException: TaskCanceledException or TimeoutException } ? "upstream timeout"
+                : ex is NetSuiteTransientException { StatusCode: null } ? "transport failure"
+                : ex is HttpRequestException http && http.StatusCode == System.Net.HttpStatusCode.TooManyRequests ? "upstream 429"
+                : ex is HttpRequestException ? "transport failure" : "upstream failure";
+            _logger?.LogWarning("NetSuite read {ReadId}: {Outcome}; exception type {ExceptionType}", flight.ReadId, outcome, ex.GetType().Name);
+            throw;
         }
         finally
         {
@@ -218,6 +258,11 @@ public sealed class GridResultCache
     private async Task<T> WaitForFlightAsync<T>(string key, Flight<T> flight, CancellationToken ct)
     {
         try { return await flight.Task.WaitAsync(ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _logger?.LogInformation("NetSuite waiter cancelled for read {ReadId}", flight.ReadId);
+            throw;
+        }
         finally
         {
             lock (_store.FlightLock)
