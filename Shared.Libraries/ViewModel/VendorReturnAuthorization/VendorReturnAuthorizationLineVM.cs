@@ -1,6 +1,8 @@
 ﻿namespace Shared.Libraries.ViewModel.VendorReturnAuthorization;
 public class VendorReturnAuthorizationLineVM : TransactionVM
 {
+    public decimal LineQuantityCommitted { get; set; }
+    public decimal DisplayCommittedQuantity => LineQuantityCommitted / (UoMRate > 0 ? UoMRate : 1m);
     public int NetsuiteVendorInternalId { get; set; }
     public string VendorName { get; set; } = string.Empty;
     public int VendorBinAssignmentId { get; set; }

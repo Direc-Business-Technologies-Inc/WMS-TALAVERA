@@ -106,6 +106,7 @@ public partial class ReturnsItemView : IAsyncDisposable
                     LocationItemQuantityAvailableBad = line.LocationItemQuantityAvailableBad,
 
                     LineQuantity = line.LineQuantity,
+                    LineQuantityCommitted = line.LineQuantityCommitted,
                     LineQuantityPacked = line.LineQuantityPacked,
                     LineQuantityBackOrdered = line.LineQuantityBackOrdered,
 

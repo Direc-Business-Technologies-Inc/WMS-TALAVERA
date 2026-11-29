@@ -105,6 +105,7 @@ public partial class VendorReturnAuthorizationItemView : IAsyncDisposable
                     LocationItemQuantityAvailableGood = line.LocationItemQuantityAvailableGood,
 
                     LineQuantity = line.LineQuantity,
+                    LineQuantityCommitted = line.LineQuantityCommitted,
                     LineQuantityPacked = line.LineQuantityPacked,
 
                     NetsuiteUoMInternalId = line.NetsuiteUoMInternalId,
@@ -152,6 +153,7 @@ public partial class VendorReturnAuthorizationItemView : IAsyncDisposable
                     LocationItemQuantityAvailableBad = line.LocationItemQuantityAvailableBad,
 
                     LineQuantity = line.LineQuantity,
+                    LineQuantityCommitted = line.LineQuantityCommitted,
                     LineQuantityPacked = line.LineQuantityPacked,
 
                     NetsuiteUoMInternalId = line.NetsuiteUoMInternalId,

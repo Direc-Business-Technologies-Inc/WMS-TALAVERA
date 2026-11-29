@@ -4,6 +4,7 @@ namespace Application.DataTransferObjects.Transactions.Packing.NS;
 
 public class VendorReturnAuthorizationLineDTO : TransactionDTO
 {
+    public decimal LineQuantityCommitted { get; set; }
     public int NetsuiteVendorInternalId { get; set; }
     public string VendorName { get; set; } = string.Empty;
     public int VendorBinAssignmentId { get; set; }

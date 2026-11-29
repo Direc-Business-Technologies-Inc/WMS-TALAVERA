@@ -37,6 +37,7 @@ SELECT
 	ail.quantityonhand as LocationItemQuantityOnHand,
 
 	ABS(tl.quantity) AS LineQuantity,
+	NVL(tl.quantitycommitted, 0) AS LineQuantityCommitted,
 	tl.quantityshiprecv AS LineQuantityPacked,
 	tl.quantitybackordered AS LineQuantityBackOrdered,
 

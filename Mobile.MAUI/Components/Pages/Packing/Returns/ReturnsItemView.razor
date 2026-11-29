@@ -19,6 +19,7 @@
                 <RadzenText Text="@LastScanned.LocationName" TextStyle="TextStyle.Subtitle2" Style="font-size:.6rem" />
                 <RadzenText Text="@LastScanned.UoMName" TextStyle="TextStyle.Subtitle2" Style="font-size:.6rem" />
                 <RadzenText Text="@($"Available Qty: {(LastScanned.TransferCategory == 3 ? LastScanned.GoodPerUomRate : LastScanned.BadPerUomRate)}")" TextStyle="TextStyle.Subtitle2" Style="font-size:.6rem" />
+                <RadzenText Text="@($"Committed Qty: {LastScanned.DisplayCommittedQuantity:0.#####}")" TextStyle="TextStyle.Subtitle2" Style="font-size:.6rem" />
             </RadzenStack>
 
             <RadzenStack Gap="0" Style="position:absolute;right:0;top:0;width:max-content;height:100%;overflow:clip" AlignItems="AlignItems.End">
@@ -90,6 +91,7 @@
                                             <RadzenText Text="@row.LocationName" TextStyle="TextStyle.Subtitle2" Style="font-size:.6rem" />
                                             <RadzenText Text="@row.UoMName" TextStyle="TextStyle.Subtitle2" Style="font-size:.6rem" />
                                             <RadzenText Text="@($"Available Qty: {(row.TransferCategory == 3 ? row.GoodPerUomRate : row.BadPerUomRate)}")" TextStyle="TextStyle.Subtitle2" Style="font-size:.6rem" />
+                                            <RadzenText Text="@($"Committed Qty: {row.DisplayCommittedQuantity:0.#####}")" TextStyle="TextStyle.Subtitle2" Style="font-size:.6rem" />
                                         </RadzenStack>
 
                                         <RadzenStack Gap="0" Style="position:absolute;right:0;top:0;width:max-content;height:100%;overflow:clip" AlignItems="AlignItems.End">

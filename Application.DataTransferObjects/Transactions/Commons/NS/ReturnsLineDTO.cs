@@ -4,6 +4,7 @@ namespace Application.DataTransferObjects.Transactions.Commons.NS;
 
 public class ReturnsLineDTO : TransactionDTO
 {
+    public decimal LineQuantityCommitted { get; set; }
     public int TransferCategory { get; set; }
 
     public int NetsuiteFromLocationInternalId { get; set; }

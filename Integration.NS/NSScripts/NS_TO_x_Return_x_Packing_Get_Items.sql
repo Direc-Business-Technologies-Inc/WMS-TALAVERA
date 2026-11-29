@@ -39,6 +39,7 @@ SELECT
     ail.quantityavailable as LocationItemQuantityAvailable,
 
     ABS(tl.quantity) AS LineQuantity,
+    NVL(tl.quantitycommitted, 0) AS LineQuantityCommitted,
     tl.quantitypacked AS LineQuantityPacked,
     tl.quantitybackordered AS LineQuantityBackOrdered,
 

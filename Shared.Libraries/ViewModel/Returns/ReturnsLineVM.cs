@@ -2,6 +2,8 @@
 
 public class ReturnsLineVM : TransactionVM
 {
+    public decimal LineQuantityCommitted { get; set; }
+    public decimal DisplayCommittedQuantity => LineQuantityCommitted / (UoMRate > 0 ? UoMRate : 1m);
     public int TransferCategory { get; set; }
 
     public int NetsuiteFromLocationInternalId { get; set; }
