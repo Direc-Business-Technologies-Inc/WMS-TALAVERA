@@ -2,41 +2,46 @@
 
 @if (OperatingSystem.IsAndroid())
 {
-    <RadzenButton Text="Check for updates" Icon="system_update" Click="Check" Disabled="busy" class="rz-mt-4" />
+    <RadzenButton Text="Check for updates" Icon="system_update" Click="Check" Disabled="busy" />
     @if (!visible && downloadedRelease != null)
     {
-        <RadzenButton Text="Review downloaded update" Click="ReviewDownload" Disabled="busy" class="rz-mt-2" />
+        <RadzenButton Text="Review downloaded update" Click="ReviewDownload" Disabled="busy" />
     }
     @if (visible)
     {
-        <section role="region" aria-label="App update" class="rz-p-3" style="max-width:100%; overflow-wrap:anywhere">
-            <p>Installed: @updater?.InstalledVersion</p>
-            <p role="status">@message</p>
-            @if (release != null)
-            {
-                <p>Latest: @release.Version (@release.VersionCode)</p>
-                <p style="white-space:pre-wrap">@release.ReleaseNotes</p>
-                @if (release != downloadedRelease)
-                {
-                    <RadzenButton Text="Download update" Click="Download" Disabled="busy" />
-                }
-            }
-            @if (downloading)
-            {
-                <p>@(progress.HasValue ? $"Downloading {progress:F0}%" : "Downloading…")</p>
-                <RadzenButton Text="Cancel" Click="Cancel" />
-            }
-            @if (downloadedRelease != null)
-            {
-                <p>Downloaded: @downloadedRelease.Version (@downloadedRelease.VersionCode)</p>
-                <p style="white-space:pre-wrap">@downloadedRelease.ReleaseNotes</p>
-                <p>Android will ask you to confirm installation. If permission is disabled, enable “Allow from this source” (or “Unknown sources” on Android 7) in settings, return here, then tap Install again.</p>
-                <RadzenButton Text="Install" Click="Install" Disabled="busy" />
-            }
-            <RadzenButton Text="Retry check" Click="Check" Disabled="busy" />
-            <RadzenButton Text="Later / Dismiss" Click="Dismiss" Disabled="busy" />
-            <p>For help, contact your WMS support team with the installed and latest versions.</p>
-        </section>
+        <div style="position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; padding: 20px;">
+            <section role="dialog" aria-modal="true" aria-label="App update" style="background: var(--rz-base-background-color); color: var(--rz-text-color); border-radius: 12px; width: min(100%, 440px); max-height: 80vh; overflow-y: auto; padding: 24px; box-shadow: 0 8px 32px rgba(0, 0, 0, .25);">
+                <h3 style="margin: 0 0 16px;">App update</h3>
+                <RadzenStack Gap="16px" Style="overflow-wrap: anywhere; padding: 8px;">
+                    <div>Installed: @updater?.InstalledVersion</div>
+                    <div role="status">@message</div>
+                    @if (release != null)
+                    {
+                        <div>Latest: @release.Version (@release.VersionCode)</div>
+                        <div style="white-space: pre-wrap">@release.ReleaseNotes</div>
+                        @if (release != downloadedRelease)
+                        {
+                            <RadzenButton Text="Download update" Click="Download" Disabled="busy" />
+                        }
+                    }
+                    @if (downloading)
+                    {
+                        <div>@(progress.HasValue ? $"Downloading {progress:F0}%" : "Downloading…")</div>
+                        <RadzenButton Text="Cancel" Click="Cancel" />
+                    }
+                    @if (downloadedRelease != null)
+                    {
+                        <div>Downloaded: @downloadedRelease.Version (@downloadedRelease.VersionCode)</div>
+                        <div style="white-space: pre-wrap">@downloadedRelease.ReleaseNotes</div>
+                        <div>Android will ask you to confirm installation. If permission is disabled, enable “Allow from this source” (or “Unknown sources” on Android 7) in settings, return here, then tap Install again.</div>
+                        <RadzenButton Text="Install" Click="Install" Disabled="busy" />
+                    }
+                    <RadzenButton Text="Retry check" Click="Check" Disabled="busy" />
+                    <RadzenButton Text="Later / Dismiss" Click="Dismiss" Disabled="busy" />
+                    <div>For help, contact your WMS support team with the installed and latest versions.</div>
+                </RadzenStack>
+            </section>
+        </div>
     }
 }
 

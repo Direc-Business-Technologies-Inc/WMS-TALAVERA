@@ -7,26 +7,26 @@
 <RadzenButton Icon="settings" Size=ButtonSize.Small IconColor="@Radzen.Colors.Base500" Variant="Variant.Text" class="rz-border-radius-10 rz-shadow-1 position-absolute" Style="top: 5px; right: 10px;" Click="@OpenEditEndpointSettingsDialog" />
 
 <RadzenStack JustifyContent=JustifyContent.Center AlignItems="AlignItems.Center" Style="min-height: 100vh; padding: 48px 16px;">
-    <RadzenStack JustifyContent=JustifyContent.Center AlignItems="AlignItems.Center" class="rz-w-md-50 rz-l-25" Gap="0">
+    <RadzenStack JustifyContent=JustifyContent.Center AlignItems="AlignItems.Center" class="rz-w-md-50 rz-l-25" Gap="16px" Style="width: 100%; max-width: 420px;">
         <RadzenImage Path="/img/wms_with_text.png" />
         <RadzenTemplateForm Data="@Credential" TItem="CredentialVM" Submit="@SubmitLogin" class="rz-w-100">
-            <RadzenStack>
-                <RadzenFormField Text="Username" class="rz-w-100 rz-mt-4" >
+            <RadzenStack Gap="8px" Style="padding-top: 16px;">
+                <RadzenFormField Text="Username" class="rz-w-100" >
                     <RadzenTextBox Name="username-fld" @bind-Value=@Credential.UserName class="rz-w-100" />
                 </RadzenFormField>
                 <RadzenRequiredValidator Component="username-fld" Text="Required" />
             </RadzenStack>
-            <RadzenStack>
-                <RadzenFormField Text="Password" class="rz-w-100 ra6-mt-3">
+            <RadzenStack Gap="8px" Style="padding-top: 20px;">
+                <RadzenFormField Text="Password" class="rz-w-100">
                     <RadzenPassword Name="password-fld" @bind-Value=@Credential.Password class="rz-w-100" />
                 </RadzenFormField>
                 <RadzenRequiredValidator Component="password-fld" Text="Required" />
             </RadzenStack>
 
 
-            <RadzenButton @ref="SubmitBtn" class="rz-w-100 rz-mt-6" IsBusy="Actionlogin.Busy" Text="Login" BusyText="Logging in" ButtonType="ButtonType.Submit" />
+            <RadzenButton @ref="SubmitBtn" class="rz-w-100" Style="margin-top: 28px;" IsBusy="Actionlogin.Busy" Text="Login" BusyText="Logging in" ButtonType="ButtonType.Submit" />
         </RadzenTemplateForm>
-        <p class="rz-mt-3 rz-mb-0" style="text-align: center; color: var(--rz-text-secondary-color);">
+        <p class="rz-mb-0" style="text-align: center; color: var(--rz-text-secondary-color);">
             Version @AppInfo.Current.VersionString (build @AppInfo.Current.BuildString)
         </p>
         <AppUpdateAction />
