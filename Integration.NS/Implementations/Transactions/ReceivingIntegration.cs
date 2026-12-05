@@ -1091,10 +1091,11 @@ public partial class ReceivingIntegration(
         //return true;
     }
 
-    public async Task<BarcodeDTO?> GetBarcodeData(string barcode, int? location)
+    public async Task<BarcodeDTO?> GetBarcodeData(string barcode, int? location, int? preferredVendorSubsidiaryId = null)
     {
-        // A location is optional. It scopes only the location-dependent facts: quantity,
-        // preferred bin and preferred vendor.
+        // A location is optional. It scopes quantity and preferred bin. Preferred
+        // vendor uses an explicit owning subsidiary when supplied (intercompany STR),
+        // otherwise it uses the location's subsidiary.
         //
         // Scoped, the location rides in the JOIN condition so a barcode still resolves for
         // an item with no stock there. It must never ride in the WHERE clause: a predicate
@@ -1145,7 +1146,9 @@ public partial class ReceivingIntegration(
                 .LeftJoin("aggregateitemlocation ail", on: $"ail.item = item.id AND ail.location = {location}")
                 .LeftJoin("location loc", on: "ail.location = loc.id")
                 .LeftJoin($"{SuiteQLFragments.PreferredBin(location)} pb", on: "pb.item = item.id AND pb.location = loc.id")
-                .LeftJoin($"{SuiteQLFragments.PreferredVendorForLocation(location)} pv", on: "pv.item = item.id")
+                .LeftJoin($"{(preferredVendorSubsidiaryId is > 0
+                    ? SuiteQLFragments.PreferredVendor(preferredVendorSubsidiaryId)
+                    : SuiteQLFragments.PreferredVendorForLocation(location))} pv", on: "pv.item = item.id")
                 .Select(
                     ("pb.binnumber", nameof(BarcodeNSDTO.PreferredBin)),
                     ("pv.vendor", nameof(BarcodeNSDTO.PreferredVendorId)),

@@ -336,7 +336,7 @@
         if (!EnsureItemEntrySelections()) return;
         bool? save = await DialogService.OpenAsync(
             "Scan Barcodes",
-            ds => @<BarcodeScannerDialog BarcodeStore="BarcodeStore" Verifier="IsValidBarcode" Verify Location="@(Model.SourceLocation?.Id ?? null)" />,
+            ds => @<BarcodeScannerDialog BarcodeStore="BarcodeStore" Verifier="IsValidBarcode" Verify Location="@(Model.SourceLocation?.Id ?? null)" PreferredVendorSubsidiaryId="@(VendorSubsidiary?.Id)" />,
             options: GridSettingsService.GetDialogOptions());
 
         if (save == false)

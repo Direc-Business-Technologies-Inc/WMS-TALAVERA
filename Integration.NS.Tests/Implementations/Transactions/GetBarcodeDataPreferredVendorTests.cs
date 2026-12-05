@@ -9,9 +9,9 @@ using Xunit;
 namespace Integration.NS.Tests.Implementations.Transactions;
 
 /// <summary>
-/// Bugfix 2026-10-08: barcode-created STR/RTS lines must default their
-/// Preferred Vendor from the item vendor master, scoped to the scanned
-/// location's subsidiary, exactly like the item-picker path.
+/// Barcode-created STR/RTS lines default their Preferred Vendor from the item
+/// vendor master. STR can supply its owning subsidiary independently of the
+/// stock location; other callers use the location's subsidiary.
 /// </summary>
 public class GetBarcodeDataPreferredVendorTests
 {
@@ -67,6 +67,22 @@ public class GetBarcodeDataPreferredVendorTests
         Assert.Contains("iv.subsidiary = (SELECT l.subsidiary FROM location l WHERE l.id = 5)", client.LastQuery);
         Assert.DoesNotContain("pv.subsidiary = loc.subsidiary", client.LastQuery);
         Assert.Contains("ON pv.item = item.id ", client.LastQuery);
+    }
+
+    [Fact]
+    public async Task Intercompany_STR_uses_destination_subsidiary_for_vendor_and_source_location_for_stock_and_bin()
+    {
+        var (sut, client) = Create();
+        client.NextResult = SampleBarcode();
+
+        var result = await sut.GetBarcodeData("BC-1", location: 5, preferredVendorSubsidiaryId: 9);
+
+        Assert.Contains("iv.subsidiary = 9", client.LastQuery);
+        Assert.DoesNotContain("iv.subsidiary = (SELECT l.subsidiary FROM location l WHERE l.id = 5)", client.LastQuery);
+        Assert.Contains("ail.item = item.id AND ail.location = 5", client.LastQuery);
+        Assert.Contains("pb.location = loc.id", client.LastQuery);
+        Assert.Equal(42, result!.Item!.PreferredVendorId);
+        Assert.Equal("A-01", result.Item.PreferredBin);
     }
 
     // A location in the WHERE clause discards LEFT JOINed rows, which reports valid

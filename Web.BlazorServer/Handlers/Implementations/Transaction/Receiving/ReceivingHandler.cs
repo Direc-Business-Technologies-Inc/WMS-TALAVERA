@@ -239,9 +239,9 @@ public class ReceivingHandler(
 
     }
 
-    public async Task<BarcodeVM?> GetBarcodeData(string barcode, int? location)
+    public async Task<BarcodeVM?> GetBarcodeData(string barcode, int? location, int? preferredVendorSubsidiaryId = null)
     {
-        GetBarcodeDataQry query = new(barcode, location);
+        GetBarcodeDataQry query = new(barcode, location, preferredVendorSubsidiaryId);
         var code = await Sender.Send(query);
         if (code is null) return null;
 

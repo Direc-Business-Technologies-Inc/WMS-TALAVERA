@@ -88,8 +88,8 @@ public class CachedReceivingIntegration(
     public Task<IEnumerable<ItemReceiptLineDTO>> GetItemReceiptItemFulfillmentLinesAsync(string docEntry)
         => inner.GetItemReceiptItemFulfillmentLinesAsync(docEntry);
 
-    public Task<BarcodeDTO?> GetBarcodeData(string barcode, int? location)
-        => inner.GetBarcodeData(barcode, location);
+    public Task<BarcodeDTO?> GetBarcodeData(string barcode, int? location, int? preferredVendorSubsidiaryId = null)
+        => inner.GetBarcodeData(barcode, location, preferredVendorSubsidiaryId);
 
     public async Task<bool> PostItemReceipt(ItemReceiptDTO itemReceiptDTO)
     {

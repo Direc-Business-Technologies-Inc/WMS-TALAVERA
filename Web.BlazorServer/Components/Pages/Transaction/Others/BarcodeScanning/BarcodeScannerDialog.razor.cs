@@ -10,6 +10,7 @@ public partial class BarcodeScannerDialog
     [Parameter][EditorRequired] public BarcodeStore BarcodeStore { get; set; }
     [Parameter] public BarcodeVerifier? Verifier { get; set; }
     [Parameter] public int? Location { get; set; } = null;
+    [Parameter] public int? PreferredVendorSubsidiaryId { get; set; }
     [Parameter] public bool Verify { get; set; } = false;
 
     private BarcodeVM barcode = new();
@@ -28,7 +29,7 @@ public partial class BarcodeScannerDialog
             if (FailedBarcodesCache.Contains(barcode.Barcode))
                 throw new Exception(string.Format(ALERT_BARCODE_NOT_FOUND, barcode.Barcode));
 
-            BarcodeVM? barcodeData = BarcodeStore[barcode.Barcode] ?? await receivingHandler.GetBarcodeData(barcode.Barcode, Location);
+            BarcodeVM? barcodeData = BarcodeStore[barcode.Barcode] ?? await receivingHandler.GetBarcodeData(barcode.Barcode, Location, PreferredVendorSubsidiaryId);
 
             if (barcodeData is null)
                 throw new Exception(string.Format(ALERT_BARCODE_NOT_FOUND, barcode.Barcode));
@@ -56,7 +57,7 @@ public partial class BarcodeScannerDialog
         DialogService.Close(keepChanges);
     }
 
-    Task<BarcodeVM?> GetBarcodeData(BarcodeVM barcode) => receivingHandler.GetBarcodeData(barcode.Barcode, Location);
+    Task<BarcodeVM?> GetBarcodeData(BarcodeVM barcode) => receivingHandler.GetBarcodeData(barcode.Barcode, Location, PreferredVendorSubsidiaryId);
 
     /// <summary>
     ///     BarcodeVerifier gives the enclosing components a chance to verify the barcode

@@ -362,6 +362,7 @@ public partial class STRForm
         }
 
         Model.Lines.Clear();
+        BarcodeStore.Clear();
 
         await OnLocationChanged(null);
         if (!Model.IsIntercompany)
@@ -396,6 +397,8 @@ public partial class STRForm
             Model.SourceLocation = originalValue;
             return;
         }
+
+        if (originalValue?.Id != value?.Id) BarcodeStore.Clear();
 
         if (Model.SourceLocation is null) return;
         if (Model.Lines == null || Model.Lines.Count == 0) return;
@@ -582,6 +585,7 @@ public partial class STRForm
 
     public async Task OnToSubsidiaryChanged(SubsidiaryVM? value)
     {
+        if (Model.ToSubsidiary?.Id != value?.Id) BarcodeStore.Clear();
         Model.ToSubsidiary = value;
 
         Model.DestinationLocation = null;
