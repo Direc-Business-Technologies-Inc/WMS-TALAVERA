@@ -2,6 +2,7 @@
 using Radzen;
 using Shared.Entities;
 using Shared.Kernel;
+using Shared.Utilities;
 using Web.BlazorServer.Components.Shared.Abstraction;
 using Web.BlazorServer.Defaults;
 using Web.BlazorServer.Handlers.Repositories.Administration.User;
@@ -20,6 +21,8 @@ public partial class UserManagementPage
     DataGridSettings UsersDataGridSettings { get; set; }
 
     string ActionGetUsers { get; } = EnumHelper.GetEnumDescription(AppActions.GetAllUsers);
+    const string ActionSyncUsers = "Sync users from NetSuite";
+    bool SyncingUsers { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -59,4 +62,33 @@ public partial class UserManagementPage
 
     void CreateUser() => NavManager.NavigateTo("/administration/user/user-management/create", true);
     void ViewUser(UserDataGridVM user) => NavManager.NavigateTo($"/administration/user/user-management/view?ref={user.Id}", true);
+
+    async Task SyncUsersFromNetSuite()
+    {
+        if (SyncingUsers || !Can.Update("OUSR"))
+            return;
+
+        SyncingUsers = true;
+        try
+        {
+            var action = await AppActionFactory.RunAsync(
+                () => UsersHandler.SyncUsersFromNetSuiteAsync(),
+                new AppActionFactoryOptions
+                {
+                    ActionName = ActionSyncUsers,
+                    ShowConfirmationDialog = true,
+                    ShowToastOnSuccess = false
+                });
+
+            if (action.IsSuccess && action.Result is { } result)
+            {
+                ToastService.Success($"Updated {result.Updated}, unchanged {result.Unchanged}, missing in NetSuite {result.MissingInNetSuite}.", ActionSyncUsers);
+                await UsersDataGrid.ReloadDataAsync();
+            }
+        }
+        finally
+        {
+            SyncingUsers = false;
+        }
+    }
 }

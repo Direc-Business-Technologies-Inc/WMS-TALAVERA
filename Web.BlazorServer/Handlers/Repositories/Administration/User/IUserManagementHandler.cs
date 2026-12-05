@@ -1,4 +1,5 @@
 ﻿using Shared.Entities;
+using Application.UseCases.Commands.Administration.User;
 using Web.BlazorServer.ViewModels.Administration.User;
 using Web.BlazorServer.ViewModels.Others;
 
@@ -12,4 +13,5 @@ public interface IUserManagementHandler
     Task<bool> CreateUserAsync(UserVM user);
     Task<bool> UpdateUserAsync(UserVM user);
     Task<bool> UpdateUserPasswordAsync(UserPasswordVM user);
+    Task<UserSyncResult> SyncUsersFromNetSuiteAsync();
 }

@@ -69,4 +69,29 @@ public class UserManagementHandler(
 
         return true;
     }
+
+    public async Task<UserSyncResult> SyncUsersFromNetSuiteAsync()
+    {
+        const int pageSize = 1000;
+        var employees = new List<EmployeeNsDTO>();
+        int total;
+
+        do
+        {
+            var (page, count) = await Sender.Send(new GetAllEmployeesQry(new DataGridIntent
+            {
+                Skip = employees.Count,
+                Take = pageSize
+            }));
+            var batch = page.ToList();
+            total = count;
+
+            if (batch.Count == 0 && employees.Count < total)
+                throw new InvalidOperationException("NetSuite returned an incomplete employee list. No users were synced.");
+
+            employees.AddRange(batch);
+        } while (employees.Count < total);
+
+        return await Sender.Send(new SyncUsersFromNetSuiteCmd(employees));
+    }
 }
