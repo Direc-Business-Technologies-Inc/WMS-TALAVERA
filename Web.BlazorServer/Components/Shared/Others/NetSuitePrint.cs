@@ -67,7 +67,7 @@ public static class NetSuitePrint
 
     /// <summary>Packing-label printout for an eligible Item Fulfillment.</summary>
     public static string? PackingLabel(int? fulfillmentId) => fulfillmentId is > 0
-        ? $"{SCRIPTLET_HOST}?script=1922&deploy=1&{ACCOUNT}&ns-at={TOKEN_SCRIPT_1922}&id={fulfillmentId}"
+        ? $"{SCRIPTLET_HOST}?script=1922&deploy=1&{ACCOUNT}&ns-at={TOKEN_SCRIPT_1922}&id={fulfillmentId}&itemized=T"
         : null;
 
     /// <summary>
