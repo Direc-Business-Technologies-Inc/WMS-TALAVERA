@@ -1134,7 +1134,8 @@ public partial class ReceivingIntegration(
             )
             .From("CUSTOMRECORD_BARCODE_PER_UOM b")
             .Join("unitstypeuom uom", on: "b.custrecord_bpu_uom = uom.internalid")
-            .Join("item", "item.id = b.custrecord_bpu_item")
+            .Join("item", "item.id = b.custrecord_bpu_item AND item.unitstype = uom.unitstype")
+            .Join("unitstype ut", "ut.id = item.unitstype AND ut.isinactive = 'F'")
             .LeftJoin("CUSTOMRECORD_DBTI_PURCHASE_CATEGORIES psc", on: "psc.id = item.custitem_dbti_item_group")
             .WithFilters(
                 Equal("b.name", barcode)

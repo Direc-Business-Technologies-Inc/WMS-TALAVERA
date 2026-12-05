@@ -14,6 +14,18 @@ namespace Integration.NS.Tests.Implementations.Transactions;
 
 public class PurchaseClassificationQueryTests
 {
+    [Fact]
+    public async Task Item_unit_lookup_only_returns_units_from_the_items_active_units_type()
+    {
+        var client = new CapturingNetSuiteClient();
+        var sut = new ItemsIntegration(client, new SuiteQLQueryBuilderFactoryService());
+
+        await sut.GetItemUnits(48830, new DataGridIntent { Take = 20 });
+
+        Assert.Contains("i.unitstype = uom.unitstype", client.LastQuery);
+        Assert.Contains("ut.id = i.unitstype AND ut.isinactive = 'F'", client.LastQuery);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

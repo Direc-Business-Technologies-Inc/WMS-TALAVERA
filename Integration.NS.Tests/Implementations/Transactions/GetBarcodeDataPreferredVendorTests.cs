@@ -40,6 +40,17 @@ public class GetBarcodeDataPreferredVendorTests
         PreferredVendorName = "Acme Supplies",
     };
 
+    [Fact]
+    public async Task Barcode_lookup_requires_matching_active_item_units_type()
+    {
+        var (sut, client) = Create();
+
+        await sut.GetBarcodeData("BC-1", 5);
+
+        Assert.Contains("item.unitstype = uom.unitstype", client.LastQuery);
+        Assert.Contains("ut.id = item.unitstype AND ut.isinactive = 'F'", client.LastQuery);
+    }
+
     // P1 moments: the preferred vendor is joined/scoped and selected.
     [Fact]
     public async Task Query_joins_preferred_vendor_scoped_to_location_subsidiary()

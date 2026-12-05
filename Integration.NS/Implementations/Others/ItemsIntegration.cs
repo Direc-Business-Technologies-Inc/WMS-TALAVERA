@@ -164,6 +164,7 @@ public class ItemsIntegration(
             )
             .From("unitsTypeUom uom")
             .Join("item i", "i.unitstype = uom.unitstype")
+            .Join("unitstype ut", "ut.id = i.unitstype AND ut.isinactive = 'F'")
             .WithDatagridIntent(intent)
             .WithFilter(DataGridFilterUtilities.Equal("i.id", itemId))
             .Build();
