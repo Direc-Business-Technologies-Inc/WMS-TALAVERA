@@ -181,6 +181,26 @@ public partial class InventoryAdjustmentForm
         await InvokeAsync(StateHasChanged);
     }
 
+    async Task LineSetLocation(InventoryAdjustmentLineVM line, LocationVM? location)
+    {
+        if (location is null)
+        {
+            line.Location = null;
+            line.QuantityOnHand = 0;
+            return;
+        }
+
+        var intent = new DataGridIntent
+        {
+            Filters = [DataGridFilterUtilities.Equal(nameof(ItemsVM.Id), line.ItemId)],
+            Take = 1
+        };
+        var result = await itemsHandler.GetItemsAtLocationDataGridAsync(intent, location.Id);
+        var item = result.Data.FirstOrDefault();
+        line.Location = location;
+        line.QuantityOnHand = item?.QuantityOnHand ?? 0;
+    }
+
     async Task OnLocationChanged(LocationVM? value)
     {
         var originalValue = Model.Location;
@@ -204,14 +224,10 @@ public partial class InventoryAdjustmentForm
 
         var itemsById = Items.ToDictionary(x => x.Id);
 
-        Model.Lines.RemoveAll(line => !itemsById.ContainsKey(line.ItemId));
-
         foreach (var line in Model.Lines)
         {
-            var item = itemsById[line.ItemId];
-
             line.Location = Model.Location;
-            line.QuantityOnHand = item.QuantityOnHand;
+            line.QuantityOnHand = itemsById.TryGetValue(line.ItemId, out var item) ? item.QuantityOnHand : 0;
         }
 
         //Model.Lines.Clear();
@@ -225,10 +241,7 @@ public partial class InventoryAdjustmentForm
 
         DataGridIntent intent = new DataGridIntent
         {
-            Filters = [
-                DataGridFilterUtilities.GreaterThan(nameof(ItemsVM.QuantityAvailable), 0),
-                DataGridFilterUtilities.In(nameof(ItemsVM.Id), itemIds)
-                ],
+            Filters = [DataGridFilterUtilities.In(nameof(ItemsVM.Id), itemIds)],
 
             Take = 1000
         };
@@ -301,7 +314,7 @@ public partial class InventoryAdjustmentForm
                 var targetUom = barcode.UoM;
                 var lineConversionRate = targetUom?.ConversionRate ?? 1;
 
-                Model.Lines.Add(new InventoryAdjustmentLineVM
+                var newLine = new InventoryAdjustmentLineVM
                 {
                     ItemId = item.Id,
                     Type = Issue ? InventoryAdjustmentLineVM.Types.Issue : InventoryAdjustmentLineVM.Types.Receipt,
@@ -310,9 +323,11 @@ public partial class InventoryAdjustmentForm
                     ItemDescription = item.Name,
                     UoM = targetUom,
                     Location = Model.Location,
-                    QuantityOnHand = item.QuantityOnHand,
                     QuantityAlloted = baseItemCount / lineConversionRate
-                });
+                };
+                if (Model.Location is not null)
+                    await LineSetLocation(newLine, Model.Location);
+                Model.Lines.Add(newLine);
             }
         }
 

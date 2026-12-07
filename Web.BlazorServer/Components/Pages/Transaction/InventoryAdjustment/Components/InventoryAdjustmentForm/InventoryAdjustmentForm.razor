@@ -108,7 +108,7 @@
                         <RadzenStack AlignItems="AlignItems.Center" Orientation="Orientation.Horizontal">
 
                             <RadzenText Visible="@ReadOnly" TextStyle="TextStyle.Body2">@(data.Location?.Name ?? "No location data")</RadzenText>
-                            <QuickVirtualizedDropdown Visible="@(!ReadOnly)" Disabled="@(Model.Subsidiary is null || Disabled)" ActionName="@ActionGetLocations" TItem="LocationVM" @bind-Value="@data.Location" DataGetter="@LocationProvider" TextProperty="@nameof(LocationVM.Name)" />
+                             <QuickVirtualizedDropdown Visible="@(!ReadOnly)" Disabled="@(Model.Subsidiary is null || Disabled)" ActionName="@ActionGetLocations" TItem="LocationVM" @bind-Value:get="@data.Location" @bind-Value:set="@(value => LineSetLocation(data, value))" DataGetter="@LocationProvider" TextProperty="@nameof(LocationVM.Name)" />
                         </RadzenStack>
                     </Template>
                 </RadzenDataGridColumn>
@@ -150,7 +150,7 @@
                                                                Validator="@(() => data.QuantityAlloted > 0)"
                                                                Text="Assign Quantity" />
                                         <RadzenCustomValidator Component="line_details"
-                                                               Validator="@(() => data.QuantityAlloted <= data.QuantityOnHandByUoM)"
+                                                                Validator="@(() => data.Type != InventoryAdjustmentLineVM.Types.Issue || data.QuantityAlloted <= data.QuantityOnHandByUoM)"
                                                                Text="Assign Quantity" />
                                     }
                                 </Helper>
