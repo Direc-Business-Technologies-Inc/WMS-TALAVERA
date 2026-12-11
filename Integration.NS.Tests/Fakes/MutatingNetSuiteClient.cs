@@ -28,6 +28,12 @@ public sealed class MutatingNetSuiteClient : INetSuiteApiClientService
 
     public Task<NetSuiteResponse<T>> ExecuteSuiteQLQuery<T>(string query, int? limit = null, int? offset = null, CancellationToken ct = default)
     {
+        if (typeof(T) == typeof(Integration.NS.Helpers.CreatorDepartmentResolver.EmployeeDepartment))
+            return Task.FromResult(new NetSuiteResponse<T>
+            {
+                items = [(T)(object)new Integration.NS.Helpers.CreatorDepartmentResolver.EmployeeDepartment { DepartmentId = 17 }],
+                totalResults = 1
+            });
         Interlocked.Increment(ref _executeSuiteQlCalls);
         return Task.FromResult(new NetSuiteResponse<T>
         {
@@ -91,5 +97,5 @@ public sealed class MutatingNetSuiteClient : INetSuiteApiClientService
     public Task<bool> SaveTOItemReceipt(List<PostTransferOrderDTO> Data, int TONetsuiteOrderInternalId, int userId, string remarks) => throw new NotSupportedException();
     public Task<bool> SaveReturnsItemReceipt(List<PostReturnsDTO> Data, int TONetsuiteOrderInternalId, int userId, string remarks) => throw new NotSupportedException();
     public Task<bool> PatchInventoryCounting(List<PatchInventoryCountingDTO> Data) => throw new NotSupportedException();
-    public Task<bool> PostInventoryWorksheet(List<InventoryWorksheetLineDTO> Data, int Location, int Subsidiary) => throw new NotSupportedException();
+    public Task<bool> PostInventoryWorksheet(List<InventoryWorksheetLineDTO> Data, int Location, int Subsidiary, int? creatorEmployeeId = null) => throw new NotSupportedException();
 }

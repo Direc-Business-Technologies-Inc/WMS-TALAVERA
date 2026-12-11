@@ -51,7 +51,8 @@ public class PostInventoryWorksheetPayload
     public static PostInventoryWorksheetPayload PostInventoryWorksheet(
     List<InventoryWorksheetLineDTO> icItems,
     int location,
-    int subsidiary)
+    int subsidiary,
+    int departmentId)
     {
         var lines = icItems
             .Where(x => x.GoodScannedQuantity > 0 || x.BadScannedQuantity > 0)
@@ -107,7 +108,7 @@ public class PostInventoryWorksheetPayload
             Account = 1,
             LastInDay = "T",
             Location = location,
-            Department = 15,
+            Department = departmentId,
             Class = 2,
             Lines = lines
         };

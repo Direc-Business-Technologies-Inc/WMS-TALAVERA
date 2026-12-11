@@ -24,7 +24,7 @@ using GetNSLocationsQry = Application.UseCases.Queries.Others.NS.GetLocationsQry
 
 namespace Web.BlazorServer.Handlers.Implementations.Transaction.InventoryCounting;
 
-public class InventoryCountingHandler(ISender Sender) : IInventoryCountingHandler
+public class InventoryCountingHandler(ISender Sender, Web.BlazorServer.Components.Security.AppAuthenticationService authService) : IInventoryCountingHandler
 {
     public async Task<(IEnumerable<SharedInventoryCountingVM> Data, int Count)> GetStartedInventoryCountingAsync(DataGridIntent intent, int subsidiaryId)
     {
@@ -114,7 +114,9 @@ public class InventoryCountingHandler(ISender Sender) : IInventoryCountingHandle
         if (worksheetLines.Count == 0)
             return false;
 
-        PostInventoryWorksheetCmd cmd = new(worksheetLines, locationId, subsidiaryId);
+        if (!int.TryParse(authService.GetClaimValue("com.direcbusiness.wms.nsEmployeeId"), out var employeeId) || employeeId <= 0)
+            throw new InvalidOperationException("The creator does not have a NetSuite employee assigned.");
+        PostInventoryWorksheetCmd cmd = new(worksheetLines, locationId, subsidiaryId, employeeId);
         var result = await Sender.Send(cmd);
 
         return result.Success && result.Data == true;

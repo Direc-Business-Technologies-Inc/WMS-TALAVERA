@@ -117,6 +117,7 @@ public class GridResultCacheTests
 
         await cached.CreateInventoryAdjustment(new Application.DataTransferObjects.Transactions.InventoryAdjustment.InventoryAdjustmentDTO
         {
+            PreparedById = 77,
             Lines = new List<Application.DataTransferObjects.Transactions.InventoryAdjustment.InventoryAdjustmentLineDTO>(),
         });
 

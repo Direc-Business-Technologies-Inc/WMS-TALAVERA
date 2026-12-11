@@ -43,15 +43,9 @@
                         AllowClear />
                 </RadzenFormField>
             </RadzenColumn>
-            <RadzenColumn SizeMD="6" Visible="@Issue">
+            <RadzenColumn SizeMD="6" Visible="@ReadOnly">
                 <RadzenFormField Text="Department" class="rz-w-100">
-                    <ChildContent>
-                        <RadzenTextBox Disabled="Disabled" Visible="@ReadOnly" ReadOnly Value="@Model.Department?.Name" Placeholder="Enter location" />
-                        <QuickVirtualizedDropdown Visible="@(!ReadOnly)" Disabled="@(Model.Subsidiary is null || Disabled)" ActionName="@ActionGetDepartments" TItem="DepartmentVM" @bind-Value="@Model.Department" DataGetter="@DepartmentProvider" TextProperty="@nameof(DepartmentVM.Name)" AllowFiltering AllowClear Name="ia_department" />
-                    </ChildContent>
-                    <Helper>
-                        <RadzenRequiredValidator Component="ia_department" />
-                    </Helper>
+                    <RadzenTextBox ReadOnly Value="@Model.Department?.Name" />
                 </RadzenFormField>
             </RadzenColumn>
             <RadzenColumn SizeMD="6">

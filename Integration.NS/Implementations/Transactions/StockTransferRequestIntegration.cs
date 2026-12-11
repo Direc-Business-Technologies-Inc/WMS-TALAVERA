@@ -442,7 +442,8 @@ internal class StockTransferRequestIntegration(
 
     public async Task<bool> CreateStockTransferRequest(StockTransferRequestInfoDTO dto)
     {
-        string payloadString = CreateSTRPayload(dto);
+        var departmentId = await CreatorDepartmentResolver.ResolveAsync(dto.PreparedById, netsuiteService, builderFactory);
+        string payloadString = CreateSTRPayload(dto, departmentId, true);
 
         var url = dto.TransferCategory.IsInterCompany ?
             $"{netsuiteService.GetRestAPIURI}/record/v1/interCompanyTransferOrder" :
@@ -461,7 +462,8 @@ internal class StockTransferRequestIntegration(
 
     public async Task<bool> UpdateStockTransferRequest(StockTransferRequestInfoDTO dto)
     {
-        string payloadString = CreateSTRPayload(dto);
+        var departmentId = await CreatorDepartmentResolver.ResolveExistingAsync(dto.Id, netsuiteService, builderFactory);
+        string payloadString = CreateSTRPayload(dto, departmentId, false);
         var url = dto.TransferCategory.IsInterCompany ?
             $"{netsuiteService.GetRestAPIURI}/record/v1/interCompanyTransferOrder/{dto.Id}?replace=item" :
             $"{netsuiteService.GetRestAPIURI}/record/v1/transferOrder/{dto.Id}?replace=item";
@@ -528,7 +530,7 @@ internal class StockTransferRequestIntegration(
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
 
-    private string CreateSTRPayload(StockTransferRequestInfoDTO dto)
+    private string CreateSTRPayload(StockTransferRequestInfoDTO dto, int departmentId, bool isCreation)
     {
         var anon = new
         {
@@ -555,7 +557,7 @@ internal class StockTransferRequestIntegration(
             custbody_dbti_return_to_vendor = dto.TransferCategory.IsReturn && dto.Vendor is not null && dto.Vendor.Id > 0 ? new { id = dto.Vendor.Id.ToString() } : null,
             custbody_dbti_purchase_category = dto.PurchaseCategory?.Id ?? null,
             custbody_dbti_purchase_subcategory = dto.PurchaseSubcategory?.Id ?? null,
-            Department = new { id = "4" },
+            Department = isCreation ? new { id = departmentId.ToString() } : null,
             Class = new { id = "1" },
             Memo = dto.Remarks,
             custbody_dbti_created_in_wms = true,
@@ -568,7 +570,7 @@ internal class StockTransferRequestIntegration(
                         line = line.LineNumber,
                         item = new { id = line.ItemId },
                         quantity = line.QuantityAlloted,
-                        department = new { id = "4" },
+                        department = new { id = departmentId.ToString() },
                          units = line.UoM?.Id.ToString() ?? null,
                          custcol_dbti_vendor = line.Vendor is not null ? new { id = line.Vendor.Id.ToString() } : null
                      };

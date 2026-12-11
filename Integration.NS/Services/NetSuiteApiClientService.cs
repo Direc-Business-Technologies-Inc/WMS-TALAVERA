@@ -3717,7 +3717,7 @@ namespace Integration.NS.Services
             return true;
         }
 
-        public async Task<bool> PostInventoryWorksheet(List<InventoryWorksheetLineDTO> Data, int Location, int Subsidiary)
+        public async Task<bool> PostInventoryWorksheet(List<InventoryWorksheetLineDTO> Data, int Location, int Subsidiary, int? creatorEmployeeId = null)
         {
             string url = InventoryWorksheetRestletUrl;
 
@@ -3725,7 +3725,20 @@ namespace Integration.NS.Services
 
             try
             {
-                payloadGood = PostInventoryWorksheetPayload.PostInventoryWorksheet(Data, Location, Subsidiary);
+                var user = httpContextAccessor.HttpContext?.User;
+                var employeeClaim = user?.FindFirst("NsEmployeeId")?.Value
+                    ?? user?.FindFirst("com.direcbusiness.wms.nsEmployeeId")?.Value;
+                if (!int.TryParse(employeeClaim, out var employeeId))
+                    employeeId = creatorEmployeeId ?? 0;
+                if (employeeId <= 0)
+                    throw new InvalidOperationException("The creator does not have a NetSuite employee assigned.");
+                var response = await ExecuteSuiteQLQuery<WorksheetCreatorDepartment>(
+                    $"SELECT department AS DepartmentId FROM employee WHERE id = {employeeId}", 1, 0);
+                var departmentId = response.items.FirstOrDefault()?.DepartmentId;
+                if (departmentId is null or <= 0)
+                    throw new InvalidOperationException($"NetSuite employee {employeeId} has no department assigned.");
+
+                payloadGood = PostInventoryWorksheetPayload.PostInventoryWorksheet(Data, Location, Subsidiary, departmentId.Value);
 
                 var jsonStringGood = JsonSerializer.Serialize(payloadGood, JsonSerializerOption);
 
@@ -3737,6 +3750,11 @@ namespace Integration.NS.Services
             }
 
             return true;
+        }
+
+        private sealed class WorksheetCreatorDepartment
+        {
+            public int? DepartmentId { get; set; }
         }
 
         /// <summary>

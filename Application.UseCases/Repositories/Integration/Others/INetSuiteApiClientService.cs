@@ -39,5 +39,5 @@ public interface INetSuiteApiClientService : INotifyPropertyChanged
     Task<bool> SaveReturnsItemReceipt(List<PostReturnsDTO> Data, int TONetsuiteOrderInternalId, int userId, string remarks);
 
     Task<bool> PatchInventoryCounting(List<PatchInventoryCountingDTO> Data);
-    Task<bool> PostInventoryWorksheet(List<InventoryWorksheetLineDTO> Data, int Location, int Subsidiary);
+    Task<bool> PostInventoryWorksheet(List<InventoryWorksheetLineDTO> Data, int Location, int Subsidiary, int? creatorEmployeeId = null);
 }

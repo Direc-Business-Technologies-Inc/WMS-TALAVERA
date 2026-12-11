@@ -158,7 +158,8 @@ public class InventoryTransferRequestIntegration(
     public async Task<bool> CreateInventoryTransferRequest(InventoryTransferRequestDTO data)
     {
         var url = netsuiteService.GetRestAPIURI + "/record/v1/inventoryTransfer";
-        var payload = CreatePayload(data);
+        var departmentId = await CreatorDepartmentResolver.ResolveAsync(data.PreparedById, netsuiteService, builderFactory);
+        var payload = CreatePayload(data, departmentId: departmentId);
 
         try
         {
@@ -210,7 +211,7 @@ public class InventoryTransferRequestIntegration(
         return true;
     }
 
-    public string CreatePayload(InventoryTransferRequestDTO data, bool setStatus = false)
+    public string CreatePayload(InventoryTransferRequestDTO data, bool setStatus = false, int? departmentId = null)
     {
         var anon = new
         {
@@ -221,7 +222,7 @@ public class InventoryTransferRequestIntegration(
             memo = data.Memo,
             trandate = data.Date,
             Class = 1, // external
-            department = 15, //operations
+            department = departmentId,
             custbody_dbti_created_in_wms = true,
             inventory = new
             {

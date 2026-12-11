@@ -407,7 +407,8 @@ public partial class SupplierReturnIntegration(
         ValidateCreationQuantities(data);
         await ValidatePreferredVendorAsync(data);
         await ValidateOnHandQuantitiesAsync(data);
-        string payload = CreatePayload(data, isCreation: true);
+        var departmentId = await CreatorDepartmentResolver.ResolveAsync(data.PreparedById, netsuiteService, builderFactory);
+        string payload = CreatePayload(data, departmentId, isCreation: true);
         var uri = netsuiteService.GetRestAPIURI + "/record/v1/vendorReturnAuthorization";
 
         var receipt = await netsuiteService.CreateRecordAsync(uri, payload);
@@ -426,7 +427,8 @@ public partial class SupplierReturnIntegration(
 
         await ValidatePreferredVendorAsync(data);
         await ValidateOnHandQuantitiesAsync(data);
-        string payload = CreatePayload(data);
+        var departmentId = await CreatorDepartmentResolver.ResolveExistingAsync(data.Id, netsuiteService, builderFactory);
+        string payload = CreatePayload(data, departmentId);
         var uri = netsuiteService.GetRestAPIURI + $"/record/v1/vendorReturnAuthorization/{data.Id}?replace=item";
 
         try
@@ -447,8 +449,10 @@ public partial class SupplierReturnIntegration(
         ValidateCreationQuantities(data);
         await ValidatePreferredVendorAsync(data);
         await ValidateOnHandQuantitiesAsync(data);
+        var departmentId = await CreatorDepartmentResolver.ResolveAsync(data.PreparedById, netsuiteService, builderFactory);
         var payload = new
         {
+            department = departmentId,
             custbody_dbti_return_category = data.ReturnCategory?.Id ?? null,
             custbody_dbti_created_in_wms = true,
             custbody_dbti_custom_approval_status = NetSuiteApprovalStatus.Draft,
@@ -665,13 +669,13 @@ public partial class SupplierReturnIntegration(
             && string.Equals(state.SubmittedForApproval, "F", StringComparison.OrdinalIgnoreCase);
     }
 
-    private string CreatePayload(SupplierReturnDTO data, bool isCreation = false)
+    private string CreatePayload(SupplierReturnDTO data, int departmentId, bool isCreation = false)
     {
         var anon = new
         {
             entity = data.Vendor?.Id ?? null,
             location = data.Location?.Id ?? null,
-            department = 15, //operations
+            department = departmentId,
             Class = 1, //external
             subsidiary = data.Subsidiary?.Id ?? null,
             custbody_dbti_prepared_by = data.PreparedById,
@@ -689,7 +693,7 @@ public partial class SupplierReturnIntegration(
                 {
                     item = x.ItemId,
                     quantity = x.QuantityAlloted,
-                    department = 15, //operations
+                    department = departmentId,
                      units = x.UoM?.Id.ToString() ?? null,
                      custcol_dbti_vendor = x.Vendor is not null ? new { id = x.Vendor.Id.ToString() } : null
                  })

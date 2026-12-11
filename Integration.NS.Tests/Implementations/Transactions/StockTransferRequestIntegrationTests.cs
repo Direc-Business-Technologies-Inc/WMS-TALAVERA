@@ -3,6 +3,7 @@ using Application.DataTransferObjects.Others;
 using Application.DataTransferObjects.Transactions.StockTransferRequest;
 using Integration.NS.DataTransferObjects.StockTransferRequest;
 using Integration.NS.Implementations.Transactions;
+using Integration.NS.Helpers;
 using Integration.NS.Services;
 using Integration.NS.Tests.Fakes;
 using Integration.NS.Tests.Helpers;
@@ -254,6 +255,7 @@ public class StockTransferRequestIntegrationTests
     private static (StockTransferRequestIntegration Sut, RestCapturingNetSuiteClient Client) CreateRestCapturing()
     {
         var client = new RestCapturingNetSuiteClient();
+        client.QueryItems.Add(new CreatorDepartmentResolver.EmployeeDepartment { DepartmentId = 17 });
         var sut = new StockTransferRequestIntegration(
             client,
             new HttpContextAccessor(),
@@ -296,10 +298,37 @@ public class StockTransferRequestIntegrationTests
         await sut.CreateStockTransferRequest(SampleCreateDto(SampleEmployee(42)));
 
         var payload = PayloadOf(client.LastBody);
+        Assert.Equal("17", payload.GetProperty("department").GetProperty("id").GetString());
         Assert.Equal(
             JsonValueKind.Object,
             payload.GetProperty("employee").ValueKind);
         Assert.Equal("42", payload.GetProperty("employee").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Create_uses_creator_department_on_header_and_lines()
+    {
+        var (sut, client) = CreateRestCapturing();
+        var dto = SampleCreateDto(null);
+        dto.Lines = [new() { ItemId = 101, QuantityAlloted = 1 }];
+
+        await sut.CreateStockTransferRequest(dto);
+
+        var payload = PayloadOf(client.LastBody);
+        Assert.Equal("17", payload.GetProperty("department").GetProperty("id").GetString());
+        Assert.Equal("17", payload.GetProperty("item").GetProperty("items")[0]
+            .GetProperty("department").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Create_without_creator_department_does_not_post()
+    {
+        var (sut, client) = CreateRestCapturing();
+        client.QueryItems.Clear();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sut.CreateStockTransferRequest(SampleCreateDto(null)));
+        Assert.Empty(client.Writes);
     }
 
     // ---------------------------------------------------------------------
@@ -333,6 +362,7 @@ public class StockTransferRequestIntegrationTests
 
         var payload = PayloadOf(client.LastBody);
         Assert.Equal("99", payload.GetProperty("employee").GetProperty("id").GetString());
+        Assert.False(payload.TryGetProperty("department", out _));
         Assert.Equal(HttpMethod.Patch, client.LastMethod);
     }
 

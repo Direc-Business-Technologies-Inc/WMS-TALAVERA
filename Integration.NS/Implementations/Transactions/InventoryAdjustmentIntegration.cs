@@ -206,7 +206,8 @@ public class InventoryAdjustmentIntegration(
 
     public async Task<bool> CreateInventoryAdjustment(InventoryAdjustmentDTO value)
     {
-        string payloadString = CreateIAPayload(value);
+        var departmentId = await CreatorDepartmentResolver.ResolveAsync(value.PreparedById, netsuiteService, builderFactory);
+        string payloadString = CreateIAPayload(value, departmentId);
         var url = $"{netsuiteService.GetRestletURI}?script=1938&deploy=1";
         try
         {
@@ -220,7 +221,7 @@ public class InventoryAdjustmentIntegration(
         return true;
     }
 
-    private string CreateIAPayload(InventoryAdjustmentDTO dto)
+    private string CreateIAPayload(InventoryAdjustmentDTO dto, int departmentId)
     {
         var issueLinesCount = dto.Lines.Count(x => x.QuantityAlloted < 0);
         var receiptLinesCount = dto.Lines.Count(x => x.QuantityAlloted > 0);
@@ -241,10 +242,7 @@ public class InventoryAdjustmentIntegration(
             preparedBy = dto.PreparedById,
             trandate = dto.Date.ToString("MM/dd/yyyy"),
             adjustmentCategory = category,
-            department = dto.Department?.Id ?? 15, // defaults to operations
-            // this should be set here i think (as opposed to application or presentation layer). integration should be responsible for logic that
-            // concerns netsuite operations and setting the department/class by default is exactly that.
-            // TODO would be great if there was some centralized place to store these values and also maybe strings that prompt or alert users.
+            department = departmentId,
             classId = 1, // external
             custbody_dbti_created_in_wms = true,
             lines = dto.Lines.Select(line => new

@@ -5,6 +5,7 @@ using Integration.NS.DataTransferObjects.Others;
 using Integration.NS.DataTransferObjects.SupplierReturn;
 using Integration.NS.Implementations.Others;
 using Integration.NS.Implementations.Transactions;
+using Integration.NS.Helpers;
 using Integration.NS.Services;
 using Integration.NS.Tests.Fakes;
 using Microsoft.AspNetCore.Http;
@@ -28,6 +29,7 @@ public class SupplierReturnPreferredVendorValidationTests
             WriteResponse = System.Text.Json.JsonSerializer.SerializeToElement(new { success = true, id = 123 }),
             CreationLocation = "/record/v1/vendorReturnAuthorization/123"
         };
+        client.QueryItems.Add(new CreatorDepartmentResolver.EmployeeDepartment { DepartmentId = 17 });
         client.OnQuery = (query, type) =>
         {
             if (type == typeof(SupplierReturnIntegration.ApprovalEligibility))
@@ -93,6 +95,8 @@ public class SupplierReturnPreferredVendorValidationTests
 
     private static SupplierReturnDTO SampleReturn(int? lineVendorId = 42) => new()
     {
+        Id = 123,
+        PreparedById = 77,
         Vendor = new VendorDTO { Id = 42 },
         Subsidiary = new SubsidiaryDTO { Id = 7 },
         Location = new LocationDTO { Id = 5 },
