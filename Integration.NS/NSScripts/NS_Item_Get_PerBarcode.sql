@@ -13,4 +13,5 @@ FROM
 	LEFT JOIN unitstypeuom uom ON bc.custrecord_bpu_uom = uom.internalid
 WHERE
 	bc.name = @barcode
+	AND bc.isinactive = 'F'
 ORDER BY i.id
